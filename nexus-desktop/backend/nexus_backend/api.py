@@ -25,7 +25,7 @@ from .models import (AvatarSlot, CandidateRef, CollectionInput, Crop, DeviceToke
                      PreferencesInput, ProfileCreate, RemoteImage, TrophyImportInput, TrophySource, TrophySourceInput, TrophySyncInput)
 from .network import LOOPBACK, NetworkAccess
 from .security import Sessions, check_password, device_login, encode_password, forget_device, forget_devices, list_devices, remember_device
-from .service import SUMMARY_COLUMNS, find_duplicate, game_result, owned, reorder_games, save_collection, save_game, validate_image
+from .service import SHELF_SQL, SHELVES, SUMMARY_COLUMNS, find_duplicate, game_result, owned, reorder_games, save_collection, save_game, validate_image
 
 ORIGINS = ['http://127.0.0.1:1420', 'http://localhost:1420', 'http://127.0.0.1:4173',
            'http://localhost:4173', 'http://127.0.0.1:8765', 'http://localhost:8765',
@@ -328,12 +328,36 @@ def create_app(directory: Path | None = None):
         with db.connection() as conn:
             row = conn.execute('SELECT count(*) total, coalesce(sum(progresso>0 AND progresso<100),0) em_andamento, coalesce(sum(progresso=100),0) concluidos, coalesce(sum(favorito),0) favoritos FROM jogos WHERE usuario_id=?', (user_id,)).fetchone()
             collections = conn.execute('SELECT count(*) FROM colecoes WHERE usuario_id=?', (user_id,)).fetchone()[0]
-        return {**dict(row), 'colecoes': collections}
+            shelves = {shelf: 0 for shelf in SHELVES}
+            shelves.update({r['situacao']: r['total'] for r in conn.execute(f'SELECT {SHELF_SQL} situacao, count(*) total FROM jogos WHERE usuario_id=? GROUP BY 1', (user_id,))})
+            platforms = [r['plataforma'] for r in conn.execute('SELECT plataforma, count(*) total FROM jogos WHERE usuario_id=? GROUP BY plataforma ORDER BY total DESC, plataforma', (user_id,))]
+            numbers = conn.execute('SELECT coalesce(sum(minutos_jogados),0) minutos, coalesce(sum(trofeus_obtidos),0) trofeus_obtidos, '
+                                   'coalesce(sum(trofeus_total),0) trofeus_total, coalesce(sum(trofeus_total>0 AND trofeus_obtidos=trofeus_total),0) platinados '
+                                   'FROM jogos WHERE usuario_id=?', (user_id,)).fetchone()
+        return {**dict(row), **dict(numbers), 'colecoes': collections, 'situacoes': shelves, 'plataformas': platforms}
+
+    @app.get('/api/sugestao')
+    def suggestion(user_id: User, tempo: Literal['qualquer', 'curto', 'medio', 'longo'] = 'qualquer', exceto: int | None = Query(None, gt=0)):
+        """"O que jogar agora?": sorteia um jogo de "quero jogar" ou pausado; o filtro de tempo usa a história principal da ficha."""
+        base = f"usuario_id=? AND {SHELF_SQL} IN ('quero','pausado')"
+        minutes = "json_extract(ficha,'$.tempo_historia')"
+        limits = {'curto': f'{minutes}<=600', 'medio': f'{minutes}>600 AND {minutes}<=1800', 'longo': f'{minutes}>1800'}
+        where, params = base, [user_id]
+        if tempo != 'qualquer':
+            where += f' AND {limits[tempo]}'
+        with db.connection() as conn:
+            candidates = conn.execute(f'SELECT count(*) FROM jogos WHERE {where}', params).fetchone()[0]
+            timed = conn.execute(f'SELECT count(*) FROM jogos WHERE {base} AND {minutes} IS NOT NULL', (user_id,)).fetchone()[0]
+            if exceto and candidates > 1:  # "outro" nunca repete o que acabou de ser mostrado quando há alternativa
+                where, params = where + ' AND id<>?', [*params, exceto]
+            row = conn.execute(f'SELECT {SUMMARY_COLUMNS} FROM jogos WHERE {where} ORDER BY random() LIMIT 1', params).fetchone()
+        return {'jogo': game_result(row) if row else None, 'candidatos': candidates, 'com_tempo': timed}
 
     @app.get('/api/jogos')
     def games(user_id: User, busca: str = Query('', max_length=150), genero: str = Query('', max_length=80), favorito: bool = False,
               colecao_id: int | None = Query(None, gt=0), limite: int = Query(40, ge=1, le=100), pagina: int = Query(1, ge=1, le=100000),
-              ordenacao: Literal['minha', 'nome', 'recentes', 'progresso', 'colecao'] = 'minha'):
+              ordenacao: Literal['minha', 'nome', 'recentes', 'progresso', 'colecao'] = 'minha',
+              situacao: Literal['', 'jogando', 'quero', 'pausado', 'zerado', 'abandonado', 'desejo'] = '', plataforma: str = Query('', max_length=30)):
         # 'minha' = ordem manual da biblioteca (posicao); 'colecao' = sequência dentro da coleção (ordem), usada ao abrir uma pasta.
         orders = {'minha': 'posicao,id', 'nome': 'nome_chave,id', 'recentes': 'atualizado DESC,id DESC', 'progresso': 'progresso DESC,nome_chave,id', 'colecao': 'ordem,nome_chave,id'}
         order_by = orders[ordenacao]
@@ -347,6 +371,12 @@ def create_app(directory: Path | None = None):
             params.append(genero)
         if favorito:
             clauses.append('favorito=1')
+        if situacao:
+            clauses.append(f'{SHELF_SQL}=?')
+            params.append(situacao)
+        if plataforma:
+            clauses.append('plataforma=?')
+            params.append(plataforma)
         if colecao_id is not None:
             clauses.append('colecao_id=?')
             params.append(colecao_id)

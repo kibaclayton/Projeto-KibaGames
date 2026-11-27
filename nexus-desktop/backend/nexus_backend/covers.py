@@ -58,7 +58,8 @@ def matches_family(platforms: list[str], family: str) -> bool:
         return True
     return any(FAMILY_PATTERNS[family].search(name) for name in platforms)
 # A loja marca trilhas sonoras, artbooks e upgrades como "app"; estes termos no nome indicam que não é o jogo em si.
-NOT_A_GAME = ('soundtrack', 'trilha sonora', 'artbook', 'art book', 'upgrade', 'season pass', 'passe de temporada', 'dlc', 'demo',
+ADULT = re.compile(r'hentai|\bporn|\bnsfw\b|18\s*\+|\+\s*18\b|\bsex(?:ual|y)?\b|\berotic|\ber[óo]tic', re.I)
+NOT_A_GAME = ('soundtrack','trilha sonora', 'artbook', 'art book', 'upgrade', 'season pass', 'passe de temporada', 'dlc', 'demo',
               'pacote de', 'bundle', 'expansion pass', 'expansão', 'skin pack', 'wallpaper', 'conteúdo adicional', 'roupa de', 'costume',
               'dedicated server', 'servidor dedicado', 'trailer', 'playtest')
 STEAM_PLATFORM_LABELS = {'windows': 'Windows', 'mac': 'macOS', 'linux': 'Linux'}
@@ -527,6 +528,9 @@ def search_covers(name: str, sources: tuple[str, ...] = ('steam', 'wikipedia'), 
             warnings.append(partial.warning)
         except (ValueError, OSError, http.client.HTTPException) as exc:
             warnings.append(f'{SOURCE_LABELS[source]} indisponível no momento ({exc}).')
+    # Conteúdo adulto explícito fica fora das buscas (há mais de um perfil na casa), a menos que a própria busca o peça.
+    if not ADULT.search(name):
+        items = [item for item in items if not ADULT.search(item.get('titulo', ''))]
     result = {'itens': items[:MAX_RESULTS], 'avisos': warnings}
     if cache is not None and not warnings:
         cache.set(key, result)

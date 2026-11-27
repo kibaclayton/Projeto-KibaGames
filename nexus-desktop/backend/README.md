@@ -92,7 +92,7 @@ Contrato interativo: `http://127.0.0.1:8765/docs`; JSON: `/openapi.json`. A docu
 | GET/PUT `/api/conta/preferencias` | Preferências visuais do perfil (`tema`, `movimento`, `densidade`, `destaque`; só valores aprovados) |
 | GET `/api/conta/avatares`, PUT/DELETE `/api/conta/avatares/{posicao}` | Galeria de até 5 fotos do perfil; `PUT /api/conta/avatar` define a ativa (entra na galeria se houver vaga; 409 quando cheia) |
 | GET `/api/avatares/busca` | Imagens do Wikimedia Commons (`termo`), com licença e autor; prévia pelo proxy `/api/capas/previa` |
-| PUT `/api/jogos/ordem` | Ordem manual da biblioteca (`ids`); `GET /api/jogos?ordenacao=minha|nome|recentes|progresso|colecao` |
+| PUT `/api/jogos/ordem` | Ordem manual da biblioteca (`ids`); `GET /api/jogos?ordenacao=minha|nome|recentes|progresso|colecao` (filtros `situacao` = jogando, quero, pausado, zerado, abandonado, desejo e `plataforma`) |
 | GET `/api/capas/fontes` | Se a IGDB está configurada (`igdb.json` na pasta de dados) e onde fica o arquivo |
 | GET `/api/trofeus/fontes` | Estado das fontes oficiais de troféus (Steam Web API, RetroAchievements): vinculada, identificação e arquivo; a chave nunca é devolvida |
 | PUT/DELETE `/api/trofeus/fontes/{fonte}` | Vincular (chave + SteamID64/usuário, com consulta de teste) ou desvincular; só de 127.0.0.1 |
@@ -104,7 +104,8 @@ Contrato interativo: `http://127.0.0.1:8765/docs`; JSON: `/openapi.json`. A docu
 | POST `/api/trofeus/sincronizar` | Atualiza obtidos/total dos jogos ligados às fontes vinculadas (`jogo_id` opcional); falhas relatadas por jogo, valores nunca zerados |
 | PUT `/api/conta/senha` | Senha atual, nova senha e confirmação |
 | PUT `/api/conta/avatar` | Vincular imagem de avatar ou remover vínculo com `null` |
-| GET `/api/resumo` | Contagens do perfil |
+| GET `/api/resumo` | Contagens do perfil, jogos por situação, plataformas, minutos e troféus |
+| GET `/api/sugestao` | "O que jogar agora?": sorteia entre quero jogar e pausado (`tempo` = qualquer, curto, medio, longo; `exceto` evita repetir) |
 | GET/POST `/api/jogos` | Listagem paginada/cadastro |
 | GET/PATCH/DELETE `/api/jogos/{id}` | Detalhar, editar campos ou excluir |
 | GET `/api/destaques` | Até 20 jogos em andamento, progresso decrescente |

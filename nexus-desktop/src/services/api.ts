@@ -10,7 +10,9 @@ export interface NetworkAccess {
 export interface Profile { id: number; nome: string; avatar_id: string | null }
 export interface Session { token: string; perfil: Profile; expira_em_segundos: number; aparelho_token?: string | null; aparelho_id?: number | null }
 export interface RememberedDeviceInfo { id: number; nome: string; criado: string; ultimo_uso: string; expira: string }
-export interface Summary { total: number; em_andamento: number; concluidos: number; favoritos: number; colecoes: number }
+export interface Summary { total: number; em_andamento: number; concluidos: number; favoritos: number; colecoes: number; situacoes: Record<string, number>; plataformas: string[]; minutos: number; trofeus_obtidos: number; trofeus_total: number; platinados: number }
+export type SuggestionTime = 'qualquer' | 'curto' | 'medio' | 'longo';
+export interface Suggestion { jogo: Game | null; candidatos: number; com_tempo: number }
 export interface Health { status: string; versao: string; banco: string; schema: number; build?: string; instalado?: boolean }
 export interface UpdateManifest { versao: string; build: string; arquivo: string; sha256: string; tamanho: number; data?: string; notas?: string; nova: boolean }
 export interface UpdateStatus {
@@ -130,7 +132,8 @@ export class NexusApi {
   forgetDevices() { return this.json<void>('/conta/aparelhos', { method: 'DELETE' }); }
   logout() { return this.json<void>('/sessao', { method: 'DELETE' }); }
   summary(signal?: AbortSignal) { return this.json<Summary>('/resumo', { signal }); }
-  games(params: { busca?: string; genero?: string; favorito?: boolean; colecao_id?: number; pagina?: number; limite?: number; ordenacao?: GameSort } = {}, signal?: AbortSignal) {
+  suggestion(tempo: SuggestionTime = 'qualquer', exceto: number | null = null) { return this.json<Suggestion>(`/sugestao?${new URLSearchParams(exceto ? { tempo, exceto: String(exceto) } : { tempo })}`); }
+  games(params: { busca?: string; genero?: string; favorito?: boolean; colecao_id?: number; pagina?: number; limite?: number; ordenacao?: GameSort; situacao?: string; plataforma?: string } = {}, signal?: AbortSignal) {
     const query = new URLSearchParams(Object.entries(params).filter(([, value]) => value !== undefined).map(([key, value]) => [key, String(value)]));
     return this.json<{ itens: Game[]; total: number; pagina: number; limite: number }>(`/jogos?${query}`, { signal });
   }

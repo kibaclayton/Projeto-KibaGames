@@ -1,26 +1,24 @@
-import { useEffect, useRef, useState } from 'react';
-import { ChevronRight, Folder, Library, Menu, Moon, Palette, RotateCcw, Settings2, Star, Sun, Trophy, UserRound, X } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Gamepad2, House, Moon, Plus, Settings2, Sun, Trophy, UserRound } from 'lucide-react';
 import { Brand } from './components/Brand';
-import { Button, Modal, Panel } from './components/ui';
-import { DEFAULT_PREFERENCES, devicePreferences, useTheme } from './theme/ThemeProvider';
-import { LibraryView } from './features/library/LibraryView';
-import { TrophyHub } from './features/library/TrophyHub';
-import { AccountPanel } from './components/AccountPanel';
 import { AvatarImage } from './components/AvatarImage';
 import { BackendPanel } from './components/BackendPanel';
-import { MaintenancePanel } from './components/MaintenancePanel';
-import { NetworkPanel } from './components/NetworkPanel';
-import { TrophyPanel } from './components/TrophyPanel';
-import { UpdatePanel } from './components/UpdatePanel';
+import { Button, Modal } from './components/ui';
+import { HomeView } from './features/home/HomeView';
+import { GamePage } from './features/library/GamePage';
+import { LibraryView, initialFilters, type LibraryFilters } from './features/library/LibraryView';
+import { QuickAdd } from './features/library/QuickAdd';
+import { TrophyHub } from './features/library/TrophyHub';
+import { SettingsView, type SettingsTab } from './features/settings/SettingsView';
 import { useBackend } from './services/BackendProvider';
 import type { Preferences } from './services/api';
+import { devicePreferences, useTheme } from './theme/ThemeProvider';
 
 const pages = [
-  { id: 'library', label: 'Biblioteca', icon: Library },
-  { id: 'collections', label: 'Coleções', icon: Folder },
-  { id: 'favorites', label: 'Favoritos', icon: Star },
+  { id: 'home', label: 'Início', icon: House },
+  { id: 'games', label: 'Meus jogos', icon: Gamepad2 },
   { id: 'trophies', label: 'Troféus', icon: Trophy },
-  { id: 'design', label: 'Personalizar visual', icon: Palette },
+  { id: 'settings', label: 'Ajustes', icon: Settings2 },
 ] as const;
 type Page = typeof pages[number]['id'];
 
@@ -49,77 +47,63 @@ function useVisualPreferences() {
   return { preferences, update, saveError, perProfile: profileId !== null };
 }
 
+/**
+ * Quatro lugares (Início, Meus jogos, Troféus, Ajustes), um botão de adicionar sempre à vista e a página de um jogo
+ * por cima de qualquer um deles. No celular o menu vira uma barra no rodapé.
+ */
 export function App() {
-  const [page, setPage] = useState<Page>('library');
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  // Importações e sincronizações feitas em Conta e preferências recarregam a biblioteca ao mudar esta chave.
+  const [page, setPage] = useState<Page>('home');
+  const [openGame, setOpenGame] = useState<number | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [loginOpen, setLoginOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>('perfil');
+  const [filters, setFilters] = useState<LibraryFilters>(initialFilters);
+  // Importações, adições e sincronizações recarregam as telas ao mudar esta chave.
   const [libraryEpoch, setLibraryEpoch] = useState(0);
   const { theme } = useTheme();
   const visual = useVisualPreferences();
-  const { session } = useBackend();
-  const title = pages.find(item => item.id === page)!.label;
-  const navigate = (next: Page) => { setPage(next); setMenuOpen(false); };
+  const { session, refreshSummary } = useBackend();
+  const profile = session?.perfil.id ?? 0;
+  const changeFilters = useCallback((change: Partial<LibraryFilters>) => setFilters(current => ({ ...current, ...change })), []);
+  const go = (next: Page) => { setPage(next); setOpenGame(null); void refreshSummary(); };
+  const openSettings = (tab: SettingsTab) => { setSettingsTab(tab); go('settings'); };
   const toggleTheme = () => visual.update({ ...visual.preferences, tema: visual.preferences.tema === 'claro' ? 'escuro' : 'claro' });
+  const login = () => setLoginOpen(true);
+  // Entrou pelo pop-up: ele fecha sozinho. Trocou de perfil: nada do perfil anterior continua na tela.
+  const lastProfile = useRef(profile);
+  useEffect(() => {
+    if (lastProfile.current === profile) return;
+    lastProfile.current = profile;
+    setLoginOpen(false); setOpenGame(null); setAdding(false); setFilters(initialFilters());
+  }, [profile]);
+  useEffect(() => { window.scrollTo(0, 0); }, [page, openGame]);
+  const title = openGame !== null ? 'Jogo' : pages.find(item => item.id === page)!.label;
 
   return <div className="app-shell">
     <a href="#content" className="skip-link">Ir para o conteúdo</a>
     <aside className="sidebar">
-      <div className="sidebar-top"><Brand /><Button className="mobile-menu" variant="ghost" aria-label={menuOpen ? 'Fechar navegação' : 'Abrir navegação'} aria-expanded={menuOpen} aria-controls="main-navigation" onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? <X /> : <Menu />}</Button></div>
-      <div id="main-navigation" className={`sidebar-content ${menuOpen ? 'is-open' : ''}`}>
-        <p className="eyebrow nav-caption">SEU UNIVERSO</p>
-        <nav aria-label="Navegação principal">{pages.map(({ id, label, icon: Icon }) => <button key={id} className={`nav-item ${page === id ? 'active' : ''}`} aria-current={page === id ? 'page' : undefined} onClick={() => navigate(id)}><Icon size={19} /><span>{label}</span>{page === id && <span className="active-dot" />}</button>)}</nav>
-        <div className="sidebar-bottom"><div className="foundation-note"><span className="status-dot" /> NOVA JORNADA <small>Uma nova casa para seus jogos.</small></div>
-          <button className="profile-entry" onClick={() => setSettingsOpen(true)}>{session ? <AvatarImage profileId={session.perfil.id} avatarId={session.perfil.avatar_id} name={session.perfil.nome} /> : <span className="avatar"><UserRound size={20} /></span>}<span><strong>{session?.perfil.nome ?? 'Entrar no perfil'}</strong><small>Conta e preferências</small></span><Settings2 size={17} /></button>
+      <div className="sidebar-top"><Brand /></div>
+      <div className="sidebar-content">
+        <nav aria-label="Navegação principal">{pages.map(({ id, label, icon: Icon }) => <button key={id} className={`nav-item ${page === id && openGame === null ? 'active' : ''}`} aria-current={page === id && openGame === null ? 'page' : undefined} onClick={() => go(id)}><Icon size={20} /><span>{label}</span></button>)}</nav>
+        <div className="sidebar-bottom">
+          <button className="profile-entry" onClick={() => session ? openSettings('perfil') : login()}>{session ? <AvatarImage profileId={session.perfil.id} avatarId={session.perfil.avatar_id} name={session.perfil.nome} /> : <span className="avatar"><UserRound size={20} /></span>}<span><strong>{session?.perfil.nome ?? 'Entrar no perfil'}</strong><small>{session ? 'Ver meu perfil' : 'Quem vai jogar?'}</small></span></button>
         </div>
       </div>
     </aside>
     <div className="workspace">
-      <header className="topbar"><span className="breadcrumb">Nexus Wolf’s <ChevronRight size={13} /> <span>{title}</span></span><div className="header-actions"><span className="version">NEXUS WOLF’S · 0.3</span><Button variant="ghost" aria-label={theme === 'dark' ? 'Ativar tema claro' : 'Ativar tema escuro'} onClick={toggleTheme}>{theme === 'dark' ? <Sun size={19} /> : <Moon size={19} />}</Button><Button variant="ghost" aria-label="Abrir preferências" onClick={() => setSettingsOpen(true)}><Settings2 size={19} /></Button></div></header>
+      <header className="topbar"><h1 className="topbar-title">{title}</h1><div className="header-actions">
+        <Button variant="ghost" aria-label={theme === 'dark' ? 'Ativar tema claro' : 'Ativar tema escuro'} onClick={toggleTheme}>{theme === 'dark' ? <Sun size={19} /> : <Moon size={19} />}</Button>
+        {session && <Button variant="primary" className="add-button" onClick={() => setAdding(true)}><Plus size={18} /> <span>Adicionar jogo</span></Button>}
+      </div></header>
       <main id="content" tabIndex={-1}>
-        <div className="page-heading"><div><p className="eyebrow">A PRÓXIMA FASE COMEÇA AQUI</p><h1>{page === 'library' ? 'Seus mundos. Um só lugar.' : title}</h1></div><span className="stage-badge"><span className="status-dot" /> Biblioteca local</span></div>
-        {page === 'design' ? <Personalize preferences={visual.preferences} onChange={visual.update} perProfile={visual.perProfile} saveError={visual.saveError} />
-          : page === 'trophies' ? <TrophyHub key={`${session?.perfil.id ?? 0}:${libraryEpoch}`} onLogin={() => setSettingsOpen(true)} onOpenSettings={() => setSettingsOpen(true)} />
-          : <LibraryView key={`${session?.perfil.id ?? 0}:${page}:${libraryEpoch}`} section={page} onLogin={() => setSettingsOpen(true)} />}
-        <footer className="page-footer"><span>NEXUS WOLF’S</span><span>Feito para a sua próxima aventura.</span></footer>
+        {openGame !== null && session ? <GamePage key={`${profile}:${openGame}:${libraryEpoch}`} gameId={openGame} onBack={() => setOpenGame(null)} />
+          : page === 'home' ? <HomeView key={`${profile}:${libraryEpoch}`} onOpenGame={setOpenGame} onShelf={shelf => { setFilters({ ...initialFilters(), shelf }); go('games'); }} onAdd={() => setAdding(true)} onImport={() => openSettings('importar')} onLogin={login} />
+          : page === 'games' ? <LibraryView key={`${profile}:${libraryEpoch}`} filters={filters} onFilters={changeFilters} onOpenGame={setOpenGame} onAdd={() => setAdding(true)} onLogin={login} />
+          : page === 'trophies' ? <TrophyHub key={`${profile}:${libraryEpoch}`} onLogin={login} onOpenSettings={() => openSettings('importar')} />
+          : <SettingsView tab={settingsTab} onTab={setSettingsTab} visual={{ preferences: visual.preferences, onChange: visual.update, perProfile: visual.perProfile, saveError: visual.saveError }} onLibraryChanged={() => void refreshSummary()} />}
       </main>
     </div>
-    <Modal open={settingsOpen} onClose={() => setSettingsOpen(false)} title="Conta e preferências">{settingsOpen && <BackendPanel />}{settingsOpen && <AccountPanel />}{settingsOpen && <TrophyPanel onLibraryChanged={() => setLibraryEpoch(n => n + 1)} />}{settingsOpen && <NetworkPanel />}{settingsOpen && <MaintenancePanel />}{settingsOpen && <UpdatePanel />}<div className="preference-row"><div><h3>Aparência</h3><p className="muted">Tema {theme === 'dark' ? 'escuro' : 'claro'}. Mais opções em Personalizar visual.</p></div><Button onClick={toggleTheme}>{theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />} Alternar tema</Button></div></Modal>
-  </div>;
-}
-
-const OPTIONS: { key: keyof Preferences; title: string; help: string; choices: [string, string][] }[] = [
-  { key: 'tema', title: 'Tema', help: 'Escuro é o Dark Wand original; claro mantém os mesmos tons de destaque com contraste revisado.', choices: [['escuro', 'Escuro'], ['claro', 'Claro']] },
-  { key: 'movimento', title: 'Animações', help: 'A preferência do sistema por movimento reduzido vale sempre, independentemente desta escolha.', choices: [['padrao', 'Padrão'], ['reduzida', 'Reduzida'], ['desligada', 'Desligada']] },
-  { key: 'densidade', title: 'Densidade da grade', help: 'Compacta mostra mais capas por linha, mantendo alvos de toque e textos legíveis.', choices: [['confortavel', 'Confortável'], ['compacta', 'Compacta']] },
-  { key: 'destaque', title: 'Cor de destaque', help: 'Só cores aprovadas do Design System; o contraste dos textos é preservado.', choices: [['roxo', 'Roxo'], ['magenta', 'Magenta'], ['verde', 'Verde'], ['azul', 'Azul']] },
-];
-const SWATCH: Record<Preferences['destaque'], string> = { roxo: '#9D00FF', magenta: '#FF007F', verde: '#00E676', azul: '#2F7BFF' };
-
-function Personalize({ preferences, onChange, perProfile, saveError }: { preferences: Preferences; onChange: (next: Preferences) => void; perProfile: boolean; saveError: string }) {
-  const [confirmReset, setConfirmReset] = useState(false);
-  const isDefault = (Object.keys(DEFAULT_PREFERENCES) as (keyof Preferences)[]).every(key => preferences[key] === DEFAULT_PREFERENCES[key]);
-  return <div className="design-system personalize">
-    <Panel>
-      <p className="eyebrow">PERSONALIZAR VISUAL</p>
-      <h2>O Nexus do seu jeito</h2>
-      <p className="muted">{perProfile ? 'Estas escolhas ficam guardadas no seu perfil e valem só para ele.' : 'Sem perfil conectado, as escolhas valem para este aparelho; ao entrar, cada perfil usa as suas.'} Tudo muda na hora, sem recarregar.</p>
-      {saveError && <p role="alert" className="form-error">{saveError}</p>}
-      {OPTIONS.map(option => <div key={option.key} className="option-group" role="group" aria-labelledby={`opt-${option.key}`}>
-        <h3 id={`opt-${option.key}`}>{option.title}</h3>
-        <div className="control-row">{option.choices.map(([value, label]) => <button key={value} type="button" className={`chip ${preferences[option.key] === value ? 'selected' : ''}`} aria-pressed={preferences[option.key] === value} onClick={() => onChange({ ...preferences, [option.key]: value })}>
-          {option.key === 'destaque' && <span className="swatch-dot" style={{ backgroundColor: SWATCH[value as Preferences['destaque']] }} aria-hidden="true" />}{label}</button>)}</div>
-        <p className="muted">{option.help}</p>
-      </div>)}
-      <div className="control-row"><Button disabled={isDefault} onClick={() => setConfirmReset(true)}><RotateCcw size={16} /> Restaurar padrões</Button></div>
-      {confirmReset && <div className="confirm-box" role="alert"><p>Voltar ao tema escuro, animações padrão, grade confortável e destaque roxo?</p><Button onClick={() => { onChange(DEFAULT_PREFERENCES); setConfirmReset(false); }}>Restaurar</Button><Button onClick={() => setConfirmReset(false)}>Manter como está</Button></div>}
-    </Panel>
-    <Panel className="preview-panel">
-      <p className="eyebrow">PRÉVIA</p>
-      <h2>Como fica na biblioteca</h2>
-      <div className="preview-grid" aria-hidden="true">{['Alan Wake 2', 'Hades', 'Zelda'].map(name => <div key={name} className="game-card preview-card"><div className="cover-placeholder"><span>NEXUS</span></div><div className="game-overlay"><span className="platform-label">PC</span><h3>{name}</h3></div></div>)}</div>
-      <div className="control-row"><Button variant="primary">Botão principal</Button><Button>Secundário</Button><button type="button" className="chip selected" aria-pressed="true">Filtro ativo</button></div>
-      <p className="muted">Passe o mouse sobre um card para ver a animação com a intensidade escolhida.</p>
-    </Panel>
+    {adding && session && <QuickAdd onClose={() => setAdding(false)} onAdded={(game, open) => { setLibraryEpoch(n => n + 1); void refreshSummary(); if (open) setOpenGame(game.id); }} />}
+    <Modal open={loginOpen && !session} onClose={() => setLoginOpen(false)} title="Entrar">{loginOpen && !session && <BackendPanel />}</Modal>
   </div>;
 }

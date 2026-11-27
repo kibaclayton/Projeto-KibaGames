@@ -23,6 +23,14 @@ def validate_image(conn, image_id, user_id, kind):
             raise HTTPException(422, 'A imagem não corresponde a esse tipo de uso.')
 
 
+# Prateleiras da biblioteca. O banco continua guardando `status_avancado`; vazio significa "automático": 100% é zerado,
+# jornada em andamento ou progresso é jogando, e o resto fica em "quero jogar". 'Desejo' = ainda não tem o jogo.
+SHELVES = ('jogando', 'quero', 'pausado', 'zerado', 'abandonado', 'desejo')
+SHELF_BY_STATUS = {'Jogando': 'jogando', 'Na fila': 'quero', 'Pausado': 'pausado', 'Concluído': 'zerado', 'Abandonado': 'abandonado', 'Desejo': 'desejo'}
+SHELF_SQL = ('CASE status_avancado ' + ' '.join(f"WHEN '{status}' THEN '{shelf}'" for status, shelf in SHELF_BY_STATUS.items())
+             + " ELSE CASE WHEN progresso>=100 THEN 'zerado' WHEN ainda_jogando=1 OR progresso>0 THEN 'jogando' ELSE 'quero' END END")
+
+
 def game_result(row):
     data = dict(row)
     data.pop('usuario_id', None)

@@ -248,6 +248,23 @@ Pedido: "além das informações que já aparecem, coloque nesse padrão, adapta
 
 Testes: back-end **90** (`test_ficha.py`: migração 6→7 com imagens e referências preservadas e chaves estrangeiras íntegras, captura da Steam como fundo só de hosts permitidos, aplicar guardando o fundo, validação de nota e de tipo de imagem, órfãs respeitando o fundo), front-end 30, TypeScript e build aprovados. Verificado no navegador com a biblioteca sintética: a página de Cyberpunk 2077 mostra capa, estúdio, lançamento, descrição, gêneros, plataforma, classificação, Metacritic, troféus, idiomas, categorias e requisitos.
 
+## Redesenho para uso simples (26/11/2026)
+
+Pedido: "veja esses 5 melhores sites e melhore o meu projeto... pode mexer em toda a estrutura que precisar, deixando mais simples e intuitiva". Referência: matéria do Olhar Digital de 02/05/2024 (Stash, GOG Galaxy, My Game Collection, Backloggery, HowLongToBeat). Só a matéria e a página oficial do GOG Galaxy foram lidas diretamente; Stash e HowLongToBeat bloquearam o acesso, o Backloggery não devolveu conteúdo e não há site oficial confirmado do My Game Collection (o resto veio da matéria e de busca na web). Ideias aproveitadas: **prateleiras por situação** como organização principal (Stash, Backloggery, HowLongToBeat), **adicionar pelo nome e escolher a situação** (Stash, HowLongToBeat), **escolher o próximo jogo pelo tempo disponível** (HowLongToBeat) e **visão geral com números e filtros por plataforma** (GOG Galaxy). Leitor de código de barras, redes de amigos e iniciar jogos ficaram de fora.
+
+Sem mudança de esquema (continua v7): a situação usa o campo `status_avancado` que já existia, com o novo valor `Desejo`; vazio segue o automático (100% zerado, progresso ou jornada em andamento jogando, resto quero jogar). A regra vive em `service.SHELF_SQL` e em `src/features/library/status.ts`.
+
+1. **Menu de 4 itens:** Início, Meus jogos, Troféus, Ajustes. Coleções virou uma visão dentro de Meus jogos, Favoritos virou um filtro, Personalizar visual foi para Ajustes. No celular o menu é uma barra no rodapé.
+2. **Início** (`features/home/HomeView.tsx`): cartões por situação (abrem a lista filtrada), Continuar jogando, **O que jogar agora?** (`GET /api/sugestao`, sorteia entre quero jogar e pausado; filtro de duração quando há tempo de história na ficha) e atualizados recentemente.
+3. **Adicionar em dois toques** (`QuickAdd.tsx`): botão sempre no topo; digitar o nome, tocar no jogo, escolher situação e plataforma. Capa, ficha e fundo vêm da fonte; "cadastrar à mão" pede só o nome.
+4. **Meus jogos:** prateleiras com contagem, busca, plataforma, gênero, ordem, favoritos e "limpar filtros"; `GET /api/jogos` ganhou `situacao` e `plataforma`; o menu do card muda situação e coleção sem abrir o jogo; os filtros são mantidos ao voltar da página do jogo.
+5. **Editor em abas** (Jogo, Datas e calendário, Troféus, Capa e ficha): só para editar; a primeira aba tem o essencial.
+6. **Página do jogo:** situação, progresso e coleção editáveis direto (substitui o painel amplo de favoritos, `FavoriteSpotlight.tsx`, removido).
+7. **Ajustes** (`features/settings/SettingsView.tsx`): Perfil, Importar e troféus (inclui as capas em lote), Aparência, Celular, Backup e atualização, no lugar do pop-up único.
+8. **Buscas:** resultados com conteúdo adulto explícito no título ficam ocultos, a menos que a própria busca os peça.
+
+Testes: back-end **94** (4 novos em `test_shelves.py`: prateleiras e filtros, números do resumo por perfil, sorteio, filtro adulto), front-end **32** (2 novos em `status.test.mjs`), TypeScript estrito e build aprovados. Verificado no navegador com a biblioteca sintética: Início, sorteio, adição rápida de Celeste pela Steam (capa, ficha e fundo), página do jogo, editor em abas, Meus jogos, Ajustes e tela de celular 375 px sem rolagem lateral.
+
 ## Migração real: pendência externa (resolvida em 24/10/2026; histórico)
 
 O importador foi implementado e testado com bases isoladas, mas **os dados pessoais ainda não foram importados**. Este ambiente recebeu `PermissionError / WinError 5` ao ler `%LOCALAPPDATA%/NexusPlay/conexao.dat`. Nenhuma tentativa alterou o MySQL original.

@@ -596,3 +596,105 @@ input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer;
 .star-rating .star:focus-visible { outline: 2px solid var(--focus); }
 .star-rating.is-readonly .star { cursor: default; }
 .star-rating-text { font-size: 11px; margin-left: 8px; }
+
+/* ---- Redesenho de 26/11/2026: quatro telas, prateleiras, adição rápida e editor em abas ---- */
+.topbar-title { font-size: 22px; margin: 0; font-weight: 600; }
+.sidebar nav { margin-top: 36px; }
+.nav-item span { font-size: 14px; }
+
+/* Cores das prateleiras */
+.shelf-jogando { --shelf: #00e676; } .shelf-quero { --shelf: #4f9dff; } .shelf-pausado { --shelf: #ffb020; }
+.shelf-zerado { --shelf: #bd74ff; } .shelf-abandonado { --shelf: #9aa0b4; } .shelf-desejo { --shelf: #ff5fa2; }
+.shelf-badge { justify-self: start; align-self: flex-start; font-size: 10px; font-weight: 600; padding: 3px 8px; border-radius: 20px; color: #fff; background: #0a0b10cc; border: 1px solid var(--shelf, var(--border)); }
+.shelf-badge::before { content: ''; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--shelf); margin-right: 5px; vertical-align: 1px; }
+
+/* Início */
+.home-view { display: grid; grid-template-columns: minmax(0, 1fr); gap: 30px; }
+.home-view > * { min-width: 0; }
+.workspace main { width: 100%; }
+.home-shelves { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 10px; }
+.home-shelves button { display: grid; gap: 6px; text-align: left; padding: 16px; border-radius: 14px; border: 1px solid var(--border); border-top: 3px solid var(--shelf, var(--focus)); background: var(--surface); color: var(--text); }
+.home-shelves button:hover { background: var(--surface-raised); }
+.home-shelves strong { font-size: 28px; line-height: 1; }
+.home-shelves span { font-size: 12px; color: var(--muted); }
+.home-row h2, .home-picker h2 { font-size: 17px; margin: 0 0 12px; display: flex; align-items: center; gap: 8px; }
+.home-row ul { list-style: none; margin: 0; padding: 0 0 8px; display: grid; grid-auto-flow: column; grid-auto-columns: 148px; gap: 14px; overflow-x: auto; scroll-snap-type: x proximity; }
+.home-row li { scroll-snap-align: start; }
+.home-row li button { width: 100%; display: grid; gap: 5px; text-align: left; background: transparent; border: 0; padding: 2px; color: var(--text); }
+.home-cover { aspect-ratio: 3 / 4; border-radius: 12px; overflow: hidden; }
+.home-row strong { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.home-row small { font-size: 11px; color: var(--muted); }
+.home-row .trophy-progress { margin: 0; height: 4px; }
+.home-picker { display: grid; grid-template-columns: 1fr auto; gap: 14px 20px; align-items: center; padding: 22px; border: 1px solid var(--border); border-radius: 18px; background: linear-gradient(115deg, var(--surface), var(--selected)); }
+.home-picker p.muted { margin: 0; font-size: 12px; }
+.home-picker-controls { display: flex; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
+.home-picker-controls .input { width: auto; }
+.home-pick { grid-column: 1 / -1; display: grid; grid-template-columns: 72px 1fr auto; gap: 16px; align-items: center; text-align: left; padding: 12px; border-radius: 14px; border: 1px solid var(--border); background: var(--surface); color: var(--text); }
+.home-pick span { display: grid; gap: 4px; }
+.home-pick strong { font-size: 16px; }
+.home-pick small { font-size: 12px; color: var(--muted); }
+.home-numbers { font-size: 12px; margin: 0; }
+.home-hint p { margin: 0; }
+
+/* Meus jogos */
+.view-switch { display: inline-flex; padding: 4px; gap: 4px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); margin-bottom: 18px; }
+.view-switch button { display: inline-flex; align-items: center; gap: 8px; padding: 9px 16px; border: 0; border-radius: 9px; background: transparent; color: var(--muted); font-size: 13px; }
+.view-switch button.selected { background: var(--selected); color: var(--text); }
+.shelf-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.shelf-tab { flex: 0 0 auto; display: inline-flex; gap: 8px; align-items: center; padding: 9px 14px; border-radius: 24px; border: 1px solid var(--border); background: transparent; color: var(--muted); font-size: 13px; }
+.shelf-tab span { font-size: 11px; padding: 1px 7px; border-radius: 12px; background: var(--surface-raised); }
+.shelf-tab.selected { color: var(--text); background: var(--selected); border-color: #9d00ff80; }
+.library-toolbar { flex-wrap: wrap; justify-content: flex-start; margin-bottom: 10px; gap: 10px; }
+.library-toolbar .search-field { flex: 1 1 220px; }
+.library-toolbar select.input { width: auto; max-width: 190px; }
+.favorite-filter { display: inline-flex; align-items: center; gap: 6px; padding: 10px 14px; }
+.result-line { font-size: 12px; margin: 0 0 18px; }
+.result-line .link-button { margin-left: 10px; display: inline-flex; align-items: center; gap: 4px; }
+
+/* Adicionar jogo */
+.quick-search { display: grid; gap: 12px; }
+.quick-search .field-label { margin: 0; }
+.quick-name { font-size: 18px; padding: 15px; }
+.quick-confirm { display: grid; grid-template-columns: minmax(150px, 220px) minmax(0, 1fr); gap: 26px; align-items: start; }
+.quick-cover { aspect-ratio: 3 / 4; border-radius: 14px; overflow: hidden; }
+.shelf-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; }
+.shelf-choice { display: grid; gap: 3px; text-align: left; padding: 11px 13px; border-radius: 11px; border: 1px solid var(--border); background: transparent; color: var(--text); }
+.shelf-choice small { font-size: 11px; color: var(--muted); }
+.shelf-choice.selected { border-color: var(--success); background: var(--selected); box-shadow: 0 0 0 1px var(--success); }
+.quick-done { display: grid; justify-items: center; gap: 14px; text-align: center; }
+.quick-done .quick-cover { width: 150px; }
+.quick-done h3 { display: flex; align-items: center; gap: 8px; }
+
+/* Abas (editor e ajustes) */
+.editor-tabs, .settings-tabs { display: flex; gap: 4px; overflow-x: auto; border-bottom: 1px solid var(--border); margin-bottom: 20px; }
+.editor-tabs button, .settings-tabs button { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 8px; padding: 11px 15px; background: transparent; border: 0; border-bottom: 2px solid transparent; color: var(--muted); font-size: 13px; }
+.editor-tabs button.selected, .settings-tabs button.selected { color: var(--text); border-bottom-color: var(--focus); }
+.editor-body { border: 0; padding: 0; margin: 0; min-width: 0; }
+.editor-body [hidden] { display: none !important; }
+.settings-view { max-width: 880px; }
+.settings-body > section:last-child { border-bottom: 0; }
+
+@media (max-width: 760px) {
+  .sidebar { backdrop-filter: none; padding: 12px 16px; }
+  .sidebar-content { display: block; }
+  .sidebar-bottom { display: none; }
+  .sidebar nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; margin: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; padding: 6px 4px calc(6px + env(safe-area-inset-bottom)); background: var(--surface); border-top: 1px solid var(--border); }
+  .nav-item { flex-direction: column; gap: 4px; padding: 7px 2px; justify-content: center; text-align: center; }
+  .nav-item span { font-size: 11px; }
+  main { padding-bottom: 96px; }
+  .topbar-title { font-size: 18px; }
+  .add-button span { display: none; }
+  .brand small { display: none; }
+  .home-shelves { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .home-shelves button { padding: 10px; gap: 3px; }
+  .home-shelves button:first-child { grid-column: 1 / -1; }
+  .home-shelves strong { font-size: 20px; }
+  .home-shelves span { font-size: 11px; }
+  .shelf-tabs { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 6px; }
+  .library-toolbar select.input { flex: 1 1 45%; max-width: none; }
+  .home-picker { grid-template-columns: 1fr; }
+  .home-picker-controls { justify-content: flex-start; }
+  .home-row ul { grid-auto-columns: 122px; }
+  .quick-confirm { grid-template-columns: 1fr; }
+  .quick-confirm .quick-cover { width: 140px; justify-self: center; }
+}

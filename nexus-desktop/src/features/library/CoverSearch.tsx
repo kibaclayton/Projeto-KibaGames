@@ -31,8 +31,9 @@ function CandidatePreview({ url, onFail }: { url: string; onFail: () => void }) 
  * ordenados em `onResults`, para o editor aplicar a melhor capa automaticamente. Um toque ou Enter num resultado chama
  * `onPick`, que pede ao serviço a ficha e a capa do mesmo identificador; o texto devolvido é o erro daquele resultado.
  */
-export function CoverSearch({ query, auto, busy, selectedKey, onPick, onResults }: {
-  query: string; auto: boolean; busy: boolean; selectedKey: string | null; onPick: (candidate: CoverCandidate) => Promise<string>; onResults: (ranked: CoverCandidate[], query: string) => void;
+export function CoverSearch({ query, auto, busy, selectedKey, onPick, onResults, compact = false }: {
+  /** Na adição rápida o nome já é digitado em cima: somem o segundo campo, o título e o texto do editor. */
+  compact?: boolean; query: string; auto: boolean; busy: boolean; selectedKey: string | null; onPick: (candidate: CoverCandidate) => Promise<string>; onResults: (ranked: CoverCandidate[], query: string) => void;
 }) {
   const { api } = useBackend();
   // Jogos que já têm capa escolhida não disparam buscas sozinhos; o painel fica recolhido até a pessoa pedir.
@@ -101,14 +102,17 @@ export function CoverSearch({ query, auto, busy, selectedKey, onPick, onResults 
 
   if (!open) return <div className="cover-search cover-search-collapsed"><Button variant="ghost" disabled={busy} onClick={() => { setOpen(true); void search(text, source); }}><Search size={16} /> Buscar capa e dados pelo nome</Button></div>;
   return <section className="cover-search" aria-labelledby="cover-search-title">
-    <div className="section-heading"><h4 id="cover-search-title">Jogos encontrados pelo nome</h4><span className="muted" aria-live="polite">{searching ? 'Buscando…' : items ? `${visible.length} resultado${visible.length === 1 ? '' : 's'}` : ''}</span></div>
+    <div className="section-heading"><h4 id="cover-search-title">{compact ? 'Toque no seu jogo' : 'Jogos encontrados pelo nome'}</h4><span className="muted" aria-live="polite">{searching ? 'Buscando…' : items ? `${visible.length} resultado${visible.length === 1 ? '' : 's'}` : ''}</span></div>
+    {!compact && <>
     <p className="muted cover-hint">Toque num resultado para usar a capa e preencher os campos vazios do jogo. Nada é salvo até você clicar em Salvar jogo.</p>
     <div role="search" className="cover-search-form">
       <input className="input" aria-label="Nome do jogo para buscar" value={text} onChange={event => { setTouched(true); setText(event.target.value); }} onKeyDown={keyDown} maxLength={120} disabled={busy} />
       <select className="input" aria-label="Fonte dos dados" value={source} onChange={event => setSource(event.target.value as CoverSource | 'todas')} disabled={busy}><option value="todas">Todas as fontes</option><option value="steam">Steam</option><option value="wikipedia">Wikipedia</option><option value="igdb">IGDB</option></select>
       <Button variant="secondary" disabled={busy || searching} onClick={() => void search(text, source, family)}><Search size={16} /> {error ? 'Tentar de novo' : 'Buscar de novo'}</Button>
     </div>
-    <div className="family-chips" role="group" aria-label="Plataforma">{FAMILIES.map(([value, label]) => <button key={value} type="button" className={`chip ${family === value ? 'selected' : ''}`} aria-pressed={family === value} disabled={busy} onClick={() => { setFamily(value); setSearchedFor(''); }}>{label}</button>)}</div>
+    </>}
+    {compact && error && <Button variant="secondary" disabled={busy || searching} onClick={() => void search(text, source, family)}><Search size={16} /> Tentar de novo</Button>}
+    <div className="family-chips" role="group" aria-label="Plataforma">{FAMILIES.map(([value, label]) => <button key={value} type="button" className={`chip ${family === value ? 'selected' : ''}`} aria-pressed={family === value} disabled={busy} onClick={() => { setFamily(value); if (compact) void search(text, source, value); else setSearchedFor(''); }}>{label}</button>)}</div>
     {error && <p role="alert" className="form-error">{error}</p>}
     {warnings.map(warning => <p key={warning} role="status" className="muted cover-warning">{warning}</p>)}
     {searching && !items && <ul className="cover-results" aria-hidden="true">{[0, 1, 2].map(i => <li key={i}><span className="cover-candidate cover-candidate-loading" /></li>)}</ul>}
