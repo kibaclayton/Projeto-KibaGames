@@ -22,6 +22,20 @@ class ProfileCreate(Model):
         return value.strip()
 
 
+class EntryChange(Model):
+    """A própria pessoa muda com o que entra: nome do perfil e e-mail (vazio fica sem e-mail)."""
+    senha_atual: str = Field(min_length=1, max_length=256)
+    nome: str = Field(min_length=1, max_length=60)
+    email: str = Field(max_length=120)  # sempre enviado, para um pedido incompleto não apagar o e-mail
+
+    @field_validator('nome')
+    @classmethod
+    def clean_name(cls, value):
+        if not value.strip():
+            raise ValueError('Informe um nome.')
+        return value.strip()
+
+
 class AdminUpdate(Model):
     """O que o administrador muda num perfil que não é o dele."""
     situacao: Literal['ativo', 'bloqueado'] | None = None

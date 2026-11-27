@@ -44,7 +44,7 @@ export function TrophyHub({ onLogin, onOpenSettings }: { onLogin: () => void; on
       .catch(cause => { if (!controller.signal.aborted) { setError(cause instanceof Error ? cause.message : 'Não foi possível carregar os troféus.'); setLoading(false); } });
     return () => controller.abort();
   }, [api, session, revision]);
-  if (!session) return <Panel className="empty-state"><div className="empty-icon"><Trophy size={28} /></div><h3>Seus troféus, todos num só lugar</h3><p>{restoring ? 'Restaurando sua sessão…' : 'Entre no seu perfil para ver as conquistas de cada jogo.'}</p>{!restoring && <Button variant="primary" onClick={onLogin}>Escolher meu perfil</Button>}</Panel>;
+  if (!session) return <Panel className="empty-state"><div className="empty-icon"><Trophy size={28} /></div><h3>Seus troféus, todos num só lugar</h3><p>{restoring ? 'Restaurando sua sessão…' : 'Entre no seu perfil para ver as conquistas de cada jogo.'}</p>{!restoring && <Button variant="primary" onClick={onLogin}>Entrar</Button>}</Panel>;
 
   async function syncNow() {
     setSyncing(true); setSync(null); setError('');

@@ -120,15 +120,20 @@ def test_orphan_images_are_counted_and_cleaned_after_a_safety_backup(tmp_path):
         assert client.get('/api/manutencao/orfas', headers=headers).json() == {'registros': 0, 'arquivos_sem_registro': 0, 'bytes': 0}
 
 
-def test_leftover_folders_from_an_interrupted_restore_are_cleaned_on_the_next_listing(tmp_path):
+def test_the_next_listing_cleans_temporary_items_but_never_the_copies_from_before_a_restore(tmp_path):
     with TestClient(create_app(tmp_path), client=('127.0.0.1', 1)) as client:
         headers = profile(client)
-        (tmp_path / '.anterior-20260101-000000-images').mkdir()
-        (tmp_path / '.anterior-20260101-000000-images' / 'x.webp').write_bytes(b'old')
-        (tmp_path / '.restaurando-20260101-000000').mkdir()
-        (tmp_path / '.anterior-20260101-000000.sqlite3').write_bytes(b'old')
+        for folder in ('.anterior-20260101-000000-images', '.descartar-20260101-000001-images', '.restaurando-20260101-000000'):
+            (tmp_path / folder).mkdir()
+            (tmp_path / folder / 'x.webp').write_bytes(b'old')
+        for file in ('.anterior-20260101-000000.sqlite3', '.descartar-20260101-000001.sqlite3'):
+            (tmp_path / file).write_bytes(b'old')
         assert client.get('/api/manutencao/backups', headers=headers).status_code == 200
-        assert not list(tmp_path.glob('.anterior-*')) and not list(tmp_path.glob('.restaurando-*'))
+        assert not list(tmp_path.glob('.descartar-*')) and not list(tmp_path.glob('.restaurando-*'))
+        # Sem o registro da troca não dá para saber se um `.anterior-*` é sobra ou a única cópia (versões antigas
+        # deixavam exatamente isso ao falhar), então ele fica no disco.
+        assert (tmp_path / '.anterior-20260101-000000-images' / 'x.webp').is_file()
+        assert (tmp_path / '.anterior-20260101-000000.sqlite3').is_file()
 
 
 def test_maintenance_is_refused_from_the_network(tmp_path):

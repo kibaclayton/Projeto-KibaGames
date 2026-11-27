@@ -148,7 +148,7 @@ export function LibraryView({ filters, onFilters, onOpenGame, onAdd, onLogin }: 
   }
   const openCollectionEditor = (collection?: Collection) => { setCollectionEditor(collection ? { id: collection.id, name: collection.nome, cover: collection.capa_id } : { id: null, name: '', cover: null }); setDeleteCollection(false); setCollectionError(''); };
 
-  if (!session) return <Panel className="empty-state"><div className="empty-icon"><Gamepad2 size={30} /></div><h2>{restoring ? 'Entrando…' : 'Quem vai jogar?'}</h2><p>{restoring ? 'Reconhecendo o perfil lembrado neste aparelho.' : 'Escolha o seu perfil para ver os seus jogos.'}</p>{!restoring && <Button variant="primary" onClick={onLogin}>Escolher meu perfil</Button>}</Panel>;
+  if (!session) return <Panel className="empty-state"><div className="empty-icon"><Gamepad2 size={30} /></div><h2>{restoring ? 'Entrando…' : 'Quem vai jogar?'}</h2><p>{restoring ? 'Reconhecendo o perfil lembrado neste aparelho.' : 'Entre no seu perfil para ver os seus jogos.'}</p>{!restoring && <Button variant="primary" onClick={onLogin}>Entrar</Button>}</Panel>;
   const selectedCollection = collections.find(c => c.id === collectionId);
   const clearFilters = () => { setQuery(''); previousSearch.current = ''; onFilters({ search: '', shelf: '', platform: '', genre: '', favorite: false, page: 1 }); };
   const grid = <div className={layout === 'grid' ? 'game-grid' : 'game-list'}>{games.map((game, index) => <GameCard key={game.id} game={game} list={layout === 'list'} pending={pending !== null}

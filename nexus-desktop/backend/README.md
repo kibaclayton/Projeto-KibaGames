@@ -88,7 +88,8 @@ Contrato interativo: `http://127.0.0.1:8765/docs`; JSON: `/openapi.json`. A docu
 | GET/DELETE `/api/conta/aparelhos` | Listar / esquecer todos os aparelhos lembrados do perfil |
 | DELETE `/api/conta/aparelhos/{id}` | Esquecer um aparelho |
 | PUT `/api/perfis/{id}/redefinir-senha` | "Esqueci a senha": senha nova + confirmação, sem a atual; só aceito de 127.0.0.1 (nunca pelo celular/rede), 3 por perfil a cada 5 min; revoga sessões e aparelhos lembrados do perfil e registra o evento |
-| GET `/api/conta` | Perfil autenticado |
+| GET `/api/conta` | Perfil autenticado, com o próprio e-mail |
+| PUT `/api/conta/entrada` | A própria pessoa (inclusive o administrador) muda `nome` e `email` informando `senha_atual`; e-mail vazio fica sem e-mail. 403 senha errada, 409 nome ou e-mail de outra conta, 422 valor inválido, 429 após 5 tentativas sem sucesso em um minuto |
 | GET/PUT `/api/conta/preferencias` | Preferências visuais do perfil (`tema`, `movimento`, `densidade`, `destaque`; só valores aprovados) |
 | GET `/api/conta/avatares`, PUT/DELETE `/api/conta/avatares/{posicao}` | Galeria de até 5 fotos do perfil; `PUT /api/conta/avatar` define a ativa (entra na galeria se houver vaga; 409 quando cheia) |
 | GET `/api/avatares/busca` | Imagens do Wikimedia Commons (`termo`), com licença e autor; prévia pelo proxy `/api/capas/previa` |

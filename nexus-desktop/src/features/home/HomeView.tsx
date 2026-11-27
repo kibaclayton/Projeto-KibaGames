@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { ChevronRight, Dices, Download, Gamepad2, Plus } from 'lucide-react';
 import { Button, Panel } from '../../components/ui';
 import { useBackend } from '../../services/BackendProvider';
-import type { Game, Suggestion, SuggestionTime } from '../../services/api';
+import { ON_THIS_COMPUTER, type Game, type Suggestion, type SuggestionTime } from '../../services/api';
+import { BackendPanel } from '../../components/BackendPanel';
 import { CoverImage } from '../library/CoverImage';
 import { formatDuration } from '../library/model';
 import { SHELVES, type Shelf } from '../library/status';
@@ -43,6 +44,8 @@ export function HomeView({ onOpenGame, onShelf, onAdd, onImport, onLogin }: { on
     return () => controller.abort();
   }, [api, session, attempt]);
 
+  // De outro aparelho não há perfil para escolher: o Início já é a própria entrada, com usuário, senha e cadastro.
+  if (!session && !ON_THIS_COMPUTER && !restoring) return <Panel className="home-entry"><BackendPanel /></Panel>;
   if (!session) return <Panel className="empty-state"><div className="empty-icon"><Gamepad2 size={30} /></div><h2>{restoring ? 'Entrando…' : 'Quem vai jogar?'}</h2><p>{restoring ? 'Reconhecendo o perfil lembrado neste aparelho.' : 'Escolha o seu perfil para ver os seus jogos.'}</p>{!restoring && <Button variant="primary" onClick={onLogin}>Escolher meu perfil</Button>}</Panel>;
 
   async function draw(chosen = time) {

@@ -53,3 +53,31 @@ test('password change validation mirrors the service rules before any request is
   assert.match(account.validatePasswordChange('atual-123', 'atual-123', 'atual-123'), /diferente/);
   assert.match(account.validatePasswordChange('atual-123', 'nova-senha-456', 'outra'), /confirmação/i);
 });
+
+test('the screen tells what to type to enter: the profile name and, when there is one, the e-mail', () => {
+  assert.equal(typeof account.entryOptions, 'function');
+  assert.deepEqual(account.entryOptions({ nome: 'Kiba Clayton', email: '' }), ['Kiba Clayton']);
+  assert.deepEqual(account.entryOptions({ nome: 'Kiba', email: 'kiba@exemplo.com' }), ['Kiba', 'kiba@exemplo.com']);
+});
+
+test('changing name or e-mail is checked before any request is sent', () => {
+  const saved = { nome: 'Kiba Clayton', email: '' };
+  const check = (nome, email, password = 'senha-teste-123') => account.validateEntryChange(saved, nome, email, password);
+  assert.equal(check('Kiba', 'kiba@exemplo.com'), null);
+  assert.equal(check('Kiba Clayton', 'kiba@exemplo.com'), null);
+  assert.match(check('   ', ''), /nome ou apelido/);
+  assert.match(check('kiba@casa', ''), /não pode ter "@"/);
+  assert.match(check('Kiba', 'sem-arroba'), /e-mail válido/);
+  assert.match(check('  Kiba Clayton ', '  '), /Nada mudou/);
+  assert.match(check('Kiba', '', ''), /senha atual/);
+  assert.equal(account.validateEntryChange({ nome: 'kiba@casa', email: '' }, 'kiba@casa', 'kiba@exemplo.com', 'x'), null, 'an old name is kept');
+});
+
+test('from another device the user and password fields are already open; on this computer they open on request', () => {
+  const none = { typing: false, creating: false, hasSelected: false };
+  assert.equal(account.typedLoginOpen({ ...none, onThisComputer: false }), true);
+  assert.equal(account.typedLoginOpen({ ...none, onThisComputer: false, creating: true }), false, 'the sign-up form replaces it');
+  assert.equal(account.typedLoginOpen({ ...none, onThisComputer: true }), false, 'the profile list comes first here');
+  assert.equal(account.typedLoginOpen({ ...none, onThisComputer: true, typing: true }), true);
+  assert.equal(account.typedLoginOpen({ ...none, onThisComputer: true, typing: true, hasSelected: true }), false);
+});

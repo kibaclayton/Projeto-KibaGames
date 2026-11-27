@@ -40,7 +40,7 @@ function Person({ user, onChanged, onError }: { user: AdminUser; onChanged: () =
       <span className={`service-status ${user.situacao === 'ativo' ? 'online' : ''}`}>{admin ? 'Administrador' : STATE_LABEL[user.situacao]}</span>
     </div>
     {note && <p role="status" className="muted">{note}</p>}
-    {admin ? <p className="muted">Sua conta vê tudo e não pode ser bloqueada nem limitada.</p> : <>
+    {admin ? <p className="muted">Sua conta vê tudo e não pode ser bloqueada nem limitada. O seu nome e o seu e-mail você muda na aba Perfil.</p> : <>
       {user.situacao === 'pendente' ? <div className="control-row">
         <Button variant="primary" disabled={busy} onClick={() => void run(() => api.adminUpdate(user.id, { situacao: 'ativo' }), 'Cadastro aprovado.')}><Check size={16} /> Aprovar</Button>
         <Button disabled={busy} onClick={() => setConfirm('recusar')}><X size={16} /> Recusar</Button>

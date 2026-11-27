@@ -5,10 +5,13 @@ export const ON_THIS_COMPUTER = ['127.0.0.1', 'localhost'].includes(window.locat
 export const AUTHORITY_URL = `${API_BASE}/acesso-rede/ca.crt`;
 export interface NetworkAccess {
   ativo: boolean; porta: number; executando: boolean; erro: string; enderecos: string[]; enderecos_atuais: string[];
+  enderecos_fora: string[]; tailscale: { detectado: boolean; incluido: boolean };
   certificado: { validade: string; ca_impressao: string; ca_validade: string } | null; ca_disponivel: boolean; local: boolean;
 }
 export interface Profile { id: number; nome: string; avatar_id: string | null }
 export interface Session { token: string; perfil: Profile; expira_em_segundos: number; aparelho_token?: string | null; aparelho_id?: number | null }
+/** A própria conta: o e-mail só volta para quem está logado nela. */
+export interface OwnAccount extends Profile { email: string }
 export interface RememberedDeviceInfo { id: number; nome: string; criado: string; ultimo_uso: string; expira: string }
 export interface Summary { total: number; em_andamento: number; concluidos: number; favoritos: number; colecoes: number; situacoes: Record<string, number>; plataformas: string[]; minutos: number; trofeus_obtidos: number; trofeus_total: number; platinados: number; acesso: Access }
 export type GrantableKey = 'trofeus' | 'importar' | 'aparencia';
@@ -211,5 +214,8 @@ export class NexusApi {
   gameAchievements(id: number, signal?: AbortSignal) { return this.json<GameAchievements>(`/trofeus/jogo/${id}`, { signal }); }
   syncTrophies(jogo_id: number | null = null) { return this.json<TrophySyncResult>('/trofeus/sincronizar', { method: 'POST', body: JSON.stringify(jogo_id ? { jogo_id } : {}) }); }
   avatar(imagem_id: string | null) { return this.json<{ avatar_id: string | null }>('/conta/avatar', { method: 'PUT', body: JSON.stringify({ imagem_id }) }); }
+  account(signal?: AbortSignal) { return this.json<OwnAccount>('/conta', { signal }); }
+  /** Nome de entrada e e-mail da própria pessoa; senha errada responde 403, então a sessão continua. */
+  changeEntry(senha_atual: string, nome: string, email: string) { return this.json<OwnAccount>('/conta/entrada', { method: 'PUT', body: JSON.stringify({ senha_atual, nome, email }) }); }
   password(senha_atual: string, nova_senha: string, confirmar_senha: string) { return this.json<void>('/conta/senha', { method: 'PUT', body: JSON.stringify({ senha_atual, nova_senha, confirmar_senha }) }); }
 }

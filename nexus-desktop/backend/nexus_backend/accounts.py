@@ -13,6 +13,8 @@ GRANTABLE = ('trofeus', 'importar', 'aparencia')
 ADMIN_ONLY = ('celular', 'dados')
 MAX_PENDING = 20
 MIN_PASSWORD = 10
+LOCAL_NAMES = {'127.0.0.1', 'localhost', '[::1]', 'testserver'}  # nomes de Host pelos quais este computador se chama
+PROXY_HEADERS = {'forwarded', 'x-real-ip'}  # além de qualquer X-Forwarded-* ou Tailscale-*
 COMMON_PASSWORDS = {'1234567890', '0123456789', 'password123', 'senha12345', 'senha123456', 'qwerty12345', 'abc1234567', '123456789a', 'nexus12345', 'brasil12345'}
 EMAIL = re.compile(r"[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+")
 
@@ -39,12 +41,29 @@ def password_problem(password: str, name: str, email: str = '') -> str:
     return ''
 
 
-def is_remote(host: str | None) -> bool:
-    """Verdadeiro só para um endereço IP que não é o próprio computador."""
+def is_remote(host: str | None, headers=None) -> bool:
+    """Acesso de fora, a menos que o pedido prove ser deste computador. É a única decisão usada pelo serviço.
+
+    A origem precisa ser um endereço de loopback: celular pelo Wi-Fi ou pelo Tailscale (inclusive o próprio PC pelo
+    endereço Tailscale) é sempre de fora. Com os cabeçalhos, um repasse feito neste computador (Tailscale Serve ou
+    Funnel, proxy, túnel, portproxy) também não passa: ele deixa cabeçalhos de encaminhamento ou mantém no Host o
+    endereço pelo qual o visitante chegou. É uma segunda barreira; a porta local não deve ser repassada.
+    """
     try:
-        return not ipaddress.ip_address(host or '').is_loopback
+        if not ipaddress.ip_address(host or '').is_loopback:
+            return True
     except ValueError:
+        return True
+    if headers is None:
         return False
+    if any(key.lower().startswith(('x-forwarded-', 'tailscale-')) or key.lower() in PROXY_HEADERS for key in headers.keys()):
+        return True
+    requested = headers.get('host')
+    if requested is None:
+        return False
+    requested = requested.lower()
+    name = requested[:requested.find(']') + 1] if requested.startswith('[') else requested.split(':')[0]
+    return name not in LOCAL_NAMES
 
 
 def permissions(row) -> dict[str, bool]:

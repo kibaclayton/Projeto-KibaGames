@@ -11,6 +11,8 @@ import time
 from urllib.request import urlopen
 
 from nexus_backend.api import create_app
+from nexus_backend.database import Database
+from nexus_backend.maintenance import recover_interrupted_restore
 from nexus_backend.runtime import attach_frontend, choose_data_directory, import_previous_data, install_info, installed_data_directory, version_info
 from nexus_backend.updates import Updater
 
@@ -69,6 +71,8 @@ def main():
     if imported:
         logging.warning('Biblioteca importada da instalação portátil para %s', data_dir)
     import uvicorn
+    # Também roda na abertura do serviço; aqui, se não der para desfazer, o motivo aparece na janela de erro.
+    recover_interrupted_restore(Database(data_dir))
     app = create_app(data_dir)
     attach_frontend(app, frontend)
     app.state.runtime = {'instalado': installed is not None, 'versao': version.get('versao', '0.3.0'), 'build': version.get('build', 'dev'), 'pasta_dados': str(data_dir), 'pasta_app': str(app_dir), 'importado': imported}
@@ -76,7 +80,7 @@ def main():
         app.state.updater = Updater(app_dir, data_dir, version, installed.get('canal'), Path(sys.executable).name)
     listener = bind_listener(args.port)
     port = listener.getsockname()[1]
-    config = uvicorn.Config(app, host='127.0.0.1', port=port, access_log=False, log_config=None, log_level='warning')
+    config = uvicorn.Config(app, host='127.0.0.1', port=port, proxy_headers=False, access_log=False, log_config=None, log_level='warning')
     server = uvicorn.Server(config)
     thread = threading.Thread(target=lambda: server.run(sockets=[listener]), daemon=True)
     thread.start()

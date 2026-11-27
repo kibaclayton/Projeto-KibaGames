@@ -22,9 +22,9 @@ from .covers import DETAILS_CACHE_SECONDS, SEARCH_CACHE_SECONDS, SOURCES, Cache,
 from .database import Database, data_directory, normalize
 from .images import MAX_BYTES, download_image, store_image
 from . import accounts, avatars, igdb, maintenance, trophies
-from .models import (AdminConfirm, AdminUpdate, AvatarSlot, CandidateRef, CollectionInput, Crop, DeviceToken, GameInput, ImageRef, Login, NetworkInput, OrderInput, PasswordChange, PasswordReset,
+from .models import (AdminConfirm, AdminUpdate, AvatarSlot, CandidateRef, CollectionInput, Crop, DeviceToken, EntryChange, GameInput, ImageRef, Login, NetworkInput, OrderInput, PasswordChange, PasswordReset,
                      PreferencesInput, ProfileCreate, RemoteImage, TrophyImportInput, TrophySource, TrophySourceInput, TrophySyncInput)
-from .network import LOOPBACK, NetworkAccess
+from .network import NetworkAccess
 from .security import Sessions, check_password, device_login, encode_password, forget_device, forget_devices, list_devices, remember_device
 from .service import SHELF_SQL, SHELVES, SUMMARY_COLUMNS, find_duplicate, game_result, owned, reorder_games, save_collection, save_game, validate_image
 
@@ -88,6 +88,7 @@ def create_app(directory: Path | None = None):
 
     @asynccontextmanager
     async def lifespan(app):
+        maintenance.recover_interrupted_restore(db)  # antes de abrir o banco, para não criar um vazio por cima
         db.initialize()
         yield
 
@@ -149,13 +150,16 @@ def create_app(directory: Path | None = None):
     def client_host(request: Request) -> str:
         return request.client.host if request.client else ''
 
+    def from_this_computer(request: Request) -> bool:
+        return not accounts.is_remote(client_host(request), request.headers)
+
     # Contas ainda não aprovadas ou bloqueadas recebem o motivo só depois de acertar a senha.
     NOT_ACTIVE = {'pendente': 'Seu cadastro ainda aguarda a aprovação do administrador.', 'bloqueado': 'Este perfil está bloqueado. Fale com o administrador.'}
 
     @app.get('/api/perfis')
     def profiles(request: Request):
         # A lista de nomes só aparece neste computador; pela rede (e de fora, no futuro) a pessoa digita e-mail ou nome.
-        if accounts.is_remote(client_host(request)):
+        if not from_this_computer(request):
             return []
         with db.connection() as conn:
             return [dict(r) for r in conn.execute("SELECT id,nome,avatar_id FROM usuarios WHERE situacao='ativo' ORDER BY nome_chave")]
@@ -164,7 +168,7 @@ def create_app(directory: Path | None = None):
     def create_profile(model: ProfileCreate, request: Request):
         """Cadastro. O primeiro perfil (só neste computador) é o administrador; os demais ficam pendentes de aprovação."""
         host = client_host(request)
-        remote = accounts.is_remote(host)
+        remote = not from_this_computer(request)
         if remote and not register_throttle.allow(hash(host)):
             raise HTTPException(429, 'Muitos cadastros seguidos. Tente novamente mais tarde.', headers={'Retry-After': '3600'})
         encoded = encode_password(model.senha)
@@ -258,10 +262,46 @@ def create_app(directory: Path | None = None):
     def logout(user_id: User, credentials: Annotated[HTTPAuthorizationCredentials, Depends(bearer)]):
         sessions.revoke(credentials.credentials)
 
+    def own_account(conn, user_id: int) -> dict:
+        return dict(conn.execute('SELECT id,nome,avatar_id,email FROM usuarios WHERE id=?', (user_id,)).fetchone())
+
     @app.get('/api/conta')
     def account(user_id: User):
         with db.connection() as conn:
-            return dict(conn.execute('SELECT id,nome,avatar_id FROM usuarios WHERE id=?', (user_id,)).fetchone())
+            return own_account(conn, user_id)
+
+    @app.put('/api/conta/entrada')
+    def change_entry(model: EntryChange, user_id: User):
+        """A própria pessoa, inclusive o administrador, muda o nome de entrada e o e-mail confirmando a senha atual.
+
+        Senha errada responde 403: para a interface, 401 quer dizer que a sessão terminou.
+        """
+        with sessions.lock:
+            if not sessions.allow_attempt(user_id):
+                raise HTTPException(429, 'Muitas tentativas. Aguarde um minuto.', headers={'Retry-After': '60'})
+            with db.connection() as conn:
+                conn.execute('BEGIN IMMEDIATE')
+                row = conn.execute('SELECT nome,senha_hash FROM usuarios WHERE id=?', (user_id,)).fetchone()
+                if not check_password(model.senha_atual, row['senha_hash']):
+                    raise HTTPException(403, 'Senha atual incorreta.')
+                # Com "@" a entrada procura um e-mail; um nome já gravado assim pode continuar como está.
+                if '@' in model.nome and model.nome != row['nome']:
+                    raise HTTPException(422, 'O nome de entrada não pode ter "@". Use o campo de e-mail para o e-mail.')
+                try:
+                    email = accounts.clean_email(model.email) if model.email.strip() else ''
+                except ValueError as exc:
+                    raise HTTPException(422, str(exc)) from exc
+                key = normalize(model.nome)
+                if conn.execute('SELECT 1 FROM usuarios WHERE nome_chave=? AND id<>?', (key, user_id)).fetchone():
+                    raise HTTPException(409, 'Já existe um cadastro com esse nome.')
+                if email and conn.execute('SELECT 1 FROM usuarios WHERE email=? AND id<>?', (email, user_id)).fetchone():
+                    raise HTTPException(409, 'Já existe um cadastro com esse e-mail.')
+                conn.execute('UPDATE usuarios SET nome=?, nome_chave=?, email=? WHERE id=?', (model.nome, key, email, user_id))
+                result = own_account(conn, user_id)
+            # Só uma troca concluída zera a contagem: recusas por nome ou e-mail em uso não podem virar consulta sem limite.
+            sessions.clear_attempts(user_id)
+        logging.getLogger('nexus.conta').warning('O perfil %s mudou os próprios dados de entrada.', user_id)
+        return result
 
     @app.put('/api/conta/senha', status_code=204)
     def change_password(model: PasswordChange, user_id: User):
@@ -439,9 +479,6 @@ def create_app(directory: Path | None = None):
         with db.connection() as conn:
             conn.execute('UPDATE usuarios SET preferencias=? WHERE id=?', (json.dumps(model.model_dump(), ensure_ascii=False), user_id))
         return model.model_dump()
-
-    def from_this_computer(request: Request) -> bool:
-        return request.client is not None and request.client.host in LOOPBACK
 
     @app.get('/api/acesso-rede')
     def network_status(request: Request, user_id: User):
@@ -636,6 +673,8 @@ def create_app(directory: Path | None = None):
             raise HTTPException(404, str(exc)) from exc
         except (ValueError, zipfile.BadZipFile) as exc:
             raise HTTPException(422, str(exc)) from exc
+        except maintenance.RestoreError as exc:
+            raise HTTPException(503, str(exc)) from exc
         finally:
             maintenance.MAINTENANCE.release()
 
@@ -1081,7 +1120,7 @@ def create_app(directory: Path | None = None):
     @app.get('/api/perfis/{profile_id}/avatar')
     def public_avatar(profile_id: int, request: Request):
         # Only the selected thumbnail is public, for the local profile chooser.
-        if accounts.is_remote(client_host(request)):
+        if not from_this_computer(request):
             raise HTTPException(404, 'Perfil sem avatar.')
         with db.connection() as conn:
             profile = conn.execute("SELECT avatar_id FROM usuarios WHERE id=? AND situacao='ativo'", (profile_id,)).fetchone()

@@ -335,6 +335,14 @@ input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer;
 .cropper-controls .control-row { margin-bottom: 0; }
 .password-form fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 .password-form p.muted { font-size: 11px; margin-top: 10px; }
+.home-entry { max-width: 520px; margin: 0 auto; }
+.home-entry .backend-panel { border-bottom: 0; padding-bottom: 0; }
+.entry-hint {border: 1px solid var(--accent); border-radius: 12px; padding: 14px 16px; margin-top: 14px; }
+.entry-hint p { margin: 0; font-size: 12px; line-height: 1.5; }
+.entry-values { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 8px 0; }
+.entry-values span { display: inline-flex; align-items: baseline; gap: 12px; min-width: 0; }
+.entry-values strong { font-size: 18px; overflow-wrap: anywhere; user-select: all; }
+.entry-values em { color: var(--muted); font-style: normal; }
 .maintenance-panel { border-bottom: 1px solid var(--border); padding: 24px 0; }
 .maintenance-panel .section-heading { margin-top: 0; flex-wrap: wrap; }
 .maintenance-panel h3, .maintenance-panel h4 { display: flex; align-items: center; gap: 8px; }

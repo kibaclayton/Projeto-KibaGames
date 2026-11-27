@@ -4,6 +4,7 @@ import { AUTHORITY_URL, NexusApi, ON_THIS_COMPUTER, type Profile } from '../serv
 import { useBackend } from '../services/BackendProvider';
 import { deviceName } from '../services/device';
 import { AvatarImage } from './AvatarImage';
+import { typedLoginOpen } from '../features/account/model';
 import { Button } from './ui';
 
 export function BackendPanel() {
@@ -74,7 +75,7 @@ export function BackendPanel() {
         }
         person = created; setProfiles(old => [...old, created]); setSelected(created); setCreating(false);
       }
-      if (!person && !typing) return;
+      if (!person && !typedOpen) return;
       const authenticated = person ? await api.login(person.id, password, controller.signal, remember, device) : await api.loginAs(identifier, password, controller.signal, remember, device);
       if (controller.signal.aborted) return;
       enter(authenticated);
@@ -84,13 +85,15 @@ export function BackendPanel() {
   }
 
   const newPassword = creating || resetting;
+  const typedOpen = typedLoginOpen({ onThisComputer: ON_THIS_COMPUTER, typing, creating, hasSelected: Boolean(selected) });
+  // De outro aparelho a entrada digitada é a própria tela: não há o que cancelar, e "Criar cadastro" fica ao lado de "Entrar".
+  const alwaysOpen = typedOpen && !ON_THIS_COMPUTER;
   return <section className="backend-panel" aria-labelledby="profile-title">
-    <div className="section-heading"><h3 id="profile-title">{session ? `Olá, ${session.perfil.nome}` : 'Quem vai jogar?'}</h3><span className={`service-status ${online ? 'online' : ''}`}>{online === null ? 'Conectando…' : online ? 'Serviço local conectado' : 'Serviço indisponível'}</span></div>
+    <div className="section-heading"><h3 id="profile-title">{session ? `Olá, ${session.perfil.nome}` : ON_THIS_COMPUTER ? 'Quem vai jogar?' : 'Entrar no Nexus'}</h3><span className={`service-status ${online ? 'online' : ''}`}>{online === null ? 'Conectando…' : online ? 'Serviço local conectado' : 'Serviço indisponível'}</span></div>
     {error && <p role="alert" className="form-error">{error}</p>}
     {notice && <p role="status" className="form-success">{notice}</p>}
     {resetDone && <p role="status" className="form-success">{resetDone}</p>}
     {!session && restoring && <p role="status" className="muted">Entrando com o perfil lembrado neste aparelho…</p>}
-    {!ON_THIS_COMPUTER && <p className="muted network-remote-note">Você está usando o Nexus pela rede local. Para instalar como app sem avisos de segurança, <a href={AUTHORITY_URL} download="nexus-ca.crt">baixe o certificado nexus-ca.crt</a> e instale-o no celular como certificado de autoridade.</p>}
     {online === false && <Button onClick={() => setRefresh(n => n + 1)}><RefreshCw size={15} /> Tentar novamente</Button>}
     {session ? <>
       <div className="account-confirmation"><CheckCircle2 size={20} /><p>Seu perfil está conectado à biblioteca local.</p></div>
@@ -98,14 +101,15 @@ export function BackendPanel() {
       {summaryError && <p role="alert" className="form-error">{summaryError}</p>}
       <div className="control-row"><Button onClick={refreshSummary}><RefreshCw size={15} /> Atualizar biblioteca</Button><Button disabled={busy} onClick={async () => { setBusy(true); try { await leave(); setSelected(null); setRefresh(n => n + 1); } catch { setError('Você saiu neste aparelho. A sessão remota expirará automaticamente.'); } finally { setBusy(false); } }}><LogOut size={15} /> Sair do perfil</Button></div>
     </> : online && <>
-      <div className="profile-grid">{profiles.map(person => <button disabled={busy} className={`profile-choice ${selected?.id === person.id && !creating ? 'selected' : ''}`} aria-pressed={selected?.id === person.id && !creating} key={person.id} onClick={() => choose(person)}><AvatarImage profileId={person.id} avatarId={person.avatar_id} name={person.nome} /><span>{person.nome}</span></button>)}</div>
-      {!creating && <div className="control-row">
+      {profiles.length > 0 && <div className="profile-grid">{profiles.map(person => <button disabled={busy} className={`profile-choice ${selected?.id === person.id && !creating ? 'selected' : ''}`} aria-pressed={selected?.id === person.id && !creating} key={person.id} onClick={() => choose(person)}><AvatarImage profileId={person.id} avatarId={person.avatar_id} name={person.nome} /><span>{person.nome}</span></button>)}</div>}
+      {!creating && ON_THIS_COMPUTER && <div className="control-row">
         {!typing && <Button disabled={busy} onClick={() => { choose(null); setTyping(true); }}>Entrar com e-mail ou nome</Button>}
         <Button disabled={busy} onClick={() => choose(null, true)}>Criar cadastro</Button>
       </div>}
-      {(selected || creating || typing) && <form onSubmit={submit}>
-        <h3 className="login-heading">{creating ? 'Criar cadastro' : resetting ? `Nova senha para ${selected?.nome}` : selected ? `Entrar como ${selected.nome}` : 'Entrar'}</h3>
-        {typing && !selected && <><label htmlFor="login-identifier" className="field-label">E-mail ou nome</label><input className="input" id="login-identifier" value={identifier} onChange={e => setIdentifier(e.target.value)} required maxLength={120} autoComplete="username" disabled={busy} /></>}
+      {(selected || creating || typedOpen) && <form onSubmit={submit}>
+        {!alwaysOpen && <h3 className="login-heading">{creating ? 'Criar cadastro' : resetting ? `Nova senha para ${selected?.nome}` : selected ? `Entrar como ${selected.nome}` : 'Entrar'}</h3>}
+        {typedOpen && <><label htmlFor="login-identifier" className="field-label">Usuário: nome do perfil ou e-mail</label><input className="input" id="login-identifier" value={identifier} onChange={e => setIdentifier(e.target.value)} required maxLength={120} autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} aria-describedby={alwaysOpen ? 'login-identifier-hint' : undefined} disabled={busy} />
+          {alwaysOpen && <p id="login-identifier-hint" className="muted reset-note">Não sabe qual é? No computador, abra Ajustes → Perfil: ali aparece o que digitar.</p>}</>}
         {resetting && <p className="muted reset-note">A senha é redefinida sem pedir a antiga, por isso só funciona neste computador. Ao confirmar, todas as sessões e aparelhos lembrados deste perfil são desconectados e o evento fica registrado.</p>}
         {creating && <><label htmlFor="profile-name" className="field-label">Nome do perfil</label><input className="input" id="profile-name" value={name} onChange={e => setName(e.target.value)} required maxLength={60} autoComplete="nickname" disabled={busy} />
           <label htmlFor="profile-email" className="field-label">E-mail</label><input className="input" id="profile-email" type="email" value={email} onChange={e => setEmail(e.target.value)} required={profiles.length > 0 || !ON_THIS_COMPUTER} maxLength={120} autoComplete="email" disabled={busy} />
@@ -113,13 +117,17 @@ export function BackendPanel() {
         <label className="field-label" htmlFor="profile-password">{resetting ? 'Senha nova' : 'Senha'}</label><input id="profile-password" className="input" type="password" autoComplete={newPassword ? 'new-password' : 'current-password'} value={password} onChange={e => setPassword(e.target.value)} minLength={creating ? 10 : newPassword ? 8 : 1} maxLength={256} required disabled={busy} />
         {newPassword && <><label className="field-label" htmlFor="profile-confirmation">Confirmar senha</label><input id="profile-confirmation" className="input" type="password" autoComplete="new-password" value={confirmation} onChange={e => setConfirmation(e.target.value)} minLength={8} maxLength={256} required disabled={busy} /></>}
         {resetting && <><label className="field-label" htmlFor="profile-recovery">Código de recuperação (pedido só para o administrador)</label><input id="profile-recovery" className="input" value={recovery} onChange={e => setRecovery(e.target.value)} maxLength={64} autoComplete="off" disabled={busy} /></>}
-        {!resetting && <label className="remember-row"><input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} disabled={busy} /><span><strong>Lembrar neste aparelho</strong><small>Entra sozinho nas próximas aberturas, por até 90 dias sem uso. Use só em aparelhos seus; dá para esquecer um aparelho em Conta.</small></span></label>}
-        <div className="control-row"><Button type="submit" variant="primary" disabled={busy}>{busy ? 'Aguarde…' : creating ? 'Enviar cadastro' : resetting ? 'Redefinir senha' : 'Entrar'}</Button><Button disabled={busy} onClick={() => resetting ? choose(selected) : choose(null)}>Cancelar</Button></div>
+        {!resetting && <label className="remember-row"><input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} disabled={busy} /><span><strong>Lembrar neste aparelho</strong><small>Entra sozinho nas próximas aberturas, por até 90 dias sem uso. Use só em aparelhos seus; dá para esquecer um aparelho em Ajustes → Perfil.</small></span></label>}
+        <div className="control-row"><Button type="submit" variant="primary" disabled={busy}>{busy ? 'Aguarde…' : creating ? 'Enviar cadastro' : resetting ? 'Redefinir senha' : 'Entrar'}</Button>
+          {alwaysOpen ? <Button disabled={busy} onClick={() => choose(null, true)}>Criar cadastro</Button> : <Button disabled={busy} onClick={() => resetting ? choose(selected) : choose(null)}>Cancelar</Button>}</div>
+        {alwaysOpen && <p className="muted reset-link">Ainda não tem conta? Use Criar cadastro. Esqueceu a senha? Ela só pode ser redefinida no computador onde o Nexus está instalado.</p>}
         {!creating && !resetting && selected && (ON_THIS_COMPUTER
           ? <p className="muted reset-link"><button type="button" className="link-button" disabled={busy} onClick={() => { setResetting(true); setPassword(''); setConfirmation(''); setError(''); setResetDone(''); }}><KeyRound size={13} /> Esqueci a senha</button></p>
           : <p className="muted reset-link">Esqueceu a senha? Ela só pode ser redefinida no computador onde o Nexus está instalado.</p>)}
       </form>}
-      {!selected && !creating && !typing && <p className="muted">{ON_THIS_COMPUTER ? 'Escolha o seu perfil acima ou entre com e-mail. Ainda não tem conta? Use Criar cadastro.' : 'Entre com o seu e-mail ou nome. Ainda não tem conta? Use Criar cadastro.'}</p>}
+      {ON_THIS_COMPUTER && !selected && !creating && !typing && <p className="muted">Escolha o seu perfil acima ou entre com e-mail. Ainda não tem conta? Use Criar cadastro.</p>}
     </>}
+    {/* Depois dos campos, para usuário e senha aparecerem sem rolar a tela do celular. */}
+    {!ON_THIS_COMPUTER && <p className="muted network-remote-note">Você está usando o Nexus por outro aparelho ou endereço de rede. Para instalar como app sem avisos de segurança, <a href={AUTHORITY_URL} download="nexus-ca.crt">baixe o certificado nexus-ca.crt</a> e instale-o no celular como certificado de autoridade.</p>}
   </section>;
 }

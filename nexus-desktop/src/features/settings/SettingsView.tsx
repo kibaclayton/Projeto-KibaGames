@@ -3,6 +3,7 @@ import { Download, HardDrive, Images, Palette, RotateCcw, Smartphone, UserRound,
 import { AdminPanel } from './AdminPanel';
 import { AccountPanel } from '../../components/AccountPanel';
 import { BackendPanel } from '../../components/BackendPanel';
+import { EntryPanel } from '../../components/EntryPanel';
 import { MaintenancePanel } from '../../components/MaintenancePanel';
 import { NetworkPanel } from '../../components/NetworkPanel';
 import { TrophyPanel } from '../../components/TrophyPanel';
@@ -43,7 +44,7 @@ export function SettingsView({ tab, onTab, visual, onLibraryChanged }: { tab: Se
   return <div className="settings-view">
     {tabs.length > 1 && <div className="settings-tabs" role="tablist" aria-label="Assuntos dos ajustes">{tabs.map(({ id, label, icon: Icon }) => <button key={id} type="button" role="tab" aria-selected={current === id} className={current === id ? 'selected' : ''} onClick={() => onTab(id)}><Icon size={16} /> {label}</button>)}</div>}
     <div className="settings-body" role={tabs.length > 1 ? 'tabpanel' : undefined}>
-      {current === 'perfil' && <><BackendPanel /><AccountPanel /></>}
+      {current === 'perfil' && <><BackendPanel /><EntryPanel /><AccountPanel /></>}
       {current === 'pessoas' && <AdminPanel />}
       {current === 'importar' && <><TrophyPanel onLibraryChanged={onLibraryChanged} /><BulkCovers onLibraryChanged={onLibraryChanged} /></>}
       {current === 'visual' && <Personalize {...visual} />}

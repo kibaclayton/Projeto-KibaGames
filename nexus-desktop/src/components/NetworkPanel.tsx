@@ -33,7 +33,8 @@ export function NetworkPanel() {
 
   return <section className="network-panel" aria-labelledby="network-title">
     <div className="section-heading"><h3 id="network-title"><Smartphone size={17} /> Acesso pelo celular</h3><span className={`service-status ${on ? 'online' : ''}`}>{!status ? 'Consultando…' : on ? 'Ligado' : status.ativo ? 'Ligado, com erro' : 'Desligado'}</span></div>
-    <p className="muted">Abre a sua biblioteca para o celular na rede Wi-Fi de casa, por HTTPS com um certificado criado neste computador. Fica desligado por padrão e só pode ser alterado aqui.</p>
+    <p className="muted">Abre a sua biblioteca para o celular no Wi-Fi de casa e, com o Tailscale, também de fora, por HTTPS com um certificado criado neste computador. Fica desligado por padrão e só pode ser alterado aqui.</p>
+    {status && !on && status.tailscale.detectado && <p className="muted">O Tailscale está conectado neste computador: ao ligar, o endereço dele também passa a aceitar o celular de fora de casa.</p>}
     {error && <p role="alert" className="form-error">{error}</p>}
     {status?.erro && !error && <p role="alert" className="form-error">{status.erro}</p>}
     <div className="network-controls">
@@ -41,10 +42,18 @@ export function NetworkPanel() {
       <Button variant={on ? 'secondary' : 'primary'} disabled={busy || !status} onClick={() => void toggle(!on)}><Power size={16} /> {busy ? 'Aguarde…' : on ? 'Desligar' : 'Ligar'}</Button>
     </div>
     {on && status && <>
-      <h4>No celular, abra um destes endereços</h4>
+      <h4>No Wi-Fi de casa, abra um destes endereços</h4>
       <ul className="network-addresses">{status.enderecos.map(address => <li key={address}><code>{address}</code></li>)}</ul>
+      <h4>De fora de casa (Tailscale)</h4>
+      {status.enderecos_fora.length > 0 && <>
+        <ul className="network-addresses">{status.enderecos_fora.map(address => <li key={address}><code>{address}</code></li>)}</ul>
+        <p className="muted">Deixe o aplicativo Tailscale ligado no celular, na mesma conta. Esse endereço também funciona em casa. Por ele o Nexus não mostra a lista de perfis nem permite administração, redefinição de senha ou backup. Não use Tailscale Serve ou Funnel com o Nexus.</p>
+      </>}
+      {!status.tailscale.incluido && <p role="status" className="muted">{status.tailscale.detectado
+        ? 'O Tailscale deste computador mudou depois de o acesso ser ligado. Desligue e ligue de novo para atualizar o endereço de fora.'
+        : 'O Tailscale não está conectado neste computador. Para usar fora de casa, conecte-o e depois desligue e ligue o acesso.'}</p>}
       <ol className="network-steps">
-        <li>Conecte o celular ao mesmo Wi-Fi deste computador.</li>
+        <li>Conecte o celular ao mesmo Wi-Fi deste computador ou, fora de casa, ligue o Tailscale nele.</li>
         <li>Instale o certificado da autoridade local: <a href={AUTHORITY_URL} download="nexus-ca.crt">baixar nexus-ca.crt</a>. Ele também fica na pasta <code>certificados</code> dentro da pasta de dados; a chave privada nunca sai de lá.</li>
         <li>Android: Configurações → Segurança → Criptografia e credenciais → Instalar certificado → Certificado de CA. iPhone: abra o arquivo, instale o perfil em Ajustes e ative a confiança em Ajustes → Geral → Sobre → Ajustes de Confiança de Certificado.</li>
         <li>Abra o endereço acima no navegador do celular, entre no seu perfil e use "Adicionar à tela inicial" para ter o ícone do Nexus.</li>

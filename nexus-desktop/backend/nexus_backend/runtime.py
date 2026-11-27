@@ -8,6 +8,7 @@ import sqlite3
 from fastapi.staticfiles import StaticFiles
 
 from .database import data_directory
+from .maintenance import JOURNAL
 
 INSTALL_MARKER = 'instalado.json'
 VERSION_FILE = 'versao.json'
@@ -56,6 +57,8 @@ def import_previous_data(target: Path, source: Path) -> bool:
     Copia o banco por um instantâneo consistente, as imagens, os certificados (para o celular continuar confiando) e a
     preferência de acesso pela rede. Backups e dados do navegador ficam na origem.
     """
+    if (target / JOURNAL).exists():  # restauração pela metade: o banco de antes volta sozinho ao abrir
+        return False
     if (target / 'nexus.sqlite3').exists() or not (source / 'nexus.sqlite3').is_file():
         return False
     target.mkdir(parents=True, exist_ok=True)

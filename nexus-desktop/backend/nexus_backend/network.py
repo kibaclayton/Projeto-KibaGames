@@ -1,8 +1,12 @@
-"""Acesso pela rede local: autoridade de certificação própria, listener HTTPS opcional e política de hosts.
+"""Acesso pela rede: autoridade de certificação própria, listener HTTPS opcional e política de hosts.
 
-Desligado por padrão. Quando ligado, o mesmo aplicativo FastAPI passa a escutar também em HTTPS num endereço da
-rede local, com um certificado emitido por uma autoridade criada neste computador. A chave da autoridade nunca
-sai da pasta de dados; o telefone instala apenas o certificado público da autoridade (nexus-ca.crt).
+Desligado por padrão. Quando ligado, o mesmo aplicativo FastAPI passa a escutar também em HTTPS, com um certificado
+emitido por uma autoridade criada neste computador. A chave da autoridade nunca sai da pasta de dados; o telefone
+instala apenas o certificado público da autoridade (nexus-ca.crt).
+
+Dois caminhos chegam ao mesmo listener: o Wi-Fi de casa e, de fora, a conexão direta ao endereço deste computador
+na rede privada do Tailscale. O Nexus só consulta o Tailscale (`status --json`) e nunca altera a configuração dele.
+Tailscale Serve, Funnel, proxies e túneis não devem apontar para o Nexus: eles chegam pelo próprio computador.
 """
 import datetime as dt
 import ipaddress
@@ -11,6 +15,7 @@ import logging
 import os
 import re
 import socket
+import subprocess
 import threading
 import time
 from pathlib import Path
@@ -20,7 +25,7 @@ SETTINGS_FILE = 'acesso-rede.json'
 CA_DAYS = 3650
 LEAF_DAYS = 820  # Apple só confia em certificados de servidor com validade de até 825 dias.
 RENEW_BEFORE_DAYS = 30
-LOOPBACK = {'127.0.0.1', '::1'}
+TAILSCALE_RANGE = ipaddress.ip_network('100.64.0.0/10')
 HOSTNAME_PATTERN = re.compile(r'^[a-z0-9][a-z0-9.-]{0,252}$')
 log = logging.getLogger('nexus.rede')
 
@@ -56,6 +61,45 @@ def private_addresses() -> list[str]:
 def local_hostnames() -> list[str]:
     name = socket.gethostname().lower()
     return [name] if HOSTNAME_PATTERN.match(name) else []
+
+
+def tailscale_cli() -> Path | None:
+    """Só o programa instalado em Arquivos de Programas (gravável apenas por administrador); nunca o que estiver no PATH."""
+    base = os.environ.get('ProgramFiles')
+    return Path(base) / 'Tailscale' / 'tailscale.exe' if base else None
+
+
+def tailscale_identity(cli: Path | None = None, run=subprocess.run) -> dict:
+    """Endereço IPv4 e nome deste computador no Tailscale, ou listas vazias se ele não estiver conectado.
+
+    A consulta é somente leitura. A faixa 100.64.0.0/10 também é usada por provedores de internet, por isso o
+    endereço vem do próprio Tailscale e não das placas de rede. Só IPv4: o listener do Nexus escuta em IPv4.
+    """
+    found = {'enderecos': [], 'nomes': []}
+    cli = cli or tailscale_cli()
+    if cli is None or not Path(cli).is_file():
+        return found
+    try:
+        result = run([str(cli), 'status', '--json'], capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=5,
+                     stdin=subprocess.DEVNULL, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        status = json.loads(result.stdout) if result.returncode == 0 else None
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        log.debug('Tailscale indisponível: %s', exc)
+        return found
+    if not isinstance(status, dict) or status.get('BackendState') != 'Running' or not isinstance(status.get('Self'), dict):
+        return found
+    for value in status['Self'].get('TailscaleIPs') or []:
+        try:
+            ip = ipaddress.ip_address(str(value))
+        except ValueError:
+            continue
+        if ip.version == 4 and ip in TAILSCALE_RANGE:
+            found['enderecos'].append(str(ip))
+    tailnet = status.get('CurrentTailnet')
+    name = str(status['Self'].get('DNSName') or '').rstrip('.').lower()
+    if found['enderecos'] and isinstance(tailnet, dict) and tailnet.get('MagicDNSEnabled') and '.' in name and HOSTNAME_PATTERN.match(name):
+        found['nomes'].append(name)
+    return found
 
 
 def load_settings(directory: Path) -> dict:
@@ -167,6 +211,8 @@ class NetworkAccess:
         self.directory = Path(directory)
         self.host = host
         self.address_source = private_addresses
+        self.tailscale_source = tailscale_identity
+        self.tailscale = {'enderecos': [], 'nomes': []}  # o que o listener em execução cobre
         self.hostnames: list[str] | None = None
         self.certificates = Certificates(self.directory / 'certificados')
         self.settings = load_settings(self.directory)
@@ -189,14 +235,19 @@ class NetworkAccess:
     def allowed_hosts(self) -> set[str]:
         if not self.running:
             return set()
-        return set(self.addresses) | set(self.certificate.get('nomes', []))
+        return set(self.addresses) | set(self.tailscale['enderecos']) | set(self.certificate.get('nomes', []))
 
     def status(self) -> dict:
         running = self.running
         port = self.port if running else self.settings['porta']
-        hosts = (self.addresses + self.certificate.get('nomes', [])) if running else []
+        outside = self.tailscale['enderecos'] + self.tailscale['nomes'] if running else []
+        home = self.addresses + [n for n in self.certificate.get('nomes', []) if n not in self.tailscale['nomes']] if running else []
+        current = self.tailscale_source()
+        detected = bool(current['enderecos'])
         return {'ativo': self.settings['ativo'], 'porta': port, 'executando': running, 'erro': self.error,
-                'enderecos': [f'https://{host}:{port}' for host in hosts], 'enderecos_atuais': list(self.address_source()),
+                'enderecos': [f'https://{host}:{port}' for host in home], 'enderecos_atuais': list(self.address_source()),
+                'enderecos_fora': [f'https://{host}:{port}' for host in outside],
+                'tailscale': {'detectado': detected, 'incluido': detected and set(current['enderecos'] + current['nomes']) <= set(outside)},
                 'certificado': {k: self.certificate.get(k) for k in ('validade', 'ca_impressao', 'ca_validade')} if self.certificate else None,
                 'ca_disponivel': self.certificates.ca_cert.is_file()}
 
@@ -206,9 +257,12 @@ class NetworkAccess:
                 return
             self.stop()
             addresses = list(self.address_source())
-            if not addresses:
+            tailscale = self.tailscale_source()
+            reachable = addresses + [a for a in tailscale['enderecos'] if a not in addresses]
+            if not reachable:
                 raise RuntimeError('Nenhuma rede local foi encontrada neste computador.')
-            self.certificate = self.certificates.ensure(addresses, self.names())
+            names = self.names()
+            self.certificate = self.certificates.ensure(reachable, names + [n for n in tailscale['nomes'] if n not in names])
             listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             try:
                 listener.bind((self.host, port))
@@ -218,7 +272,7 @@ class NetworkAccess:
                 raise RuntimeError(f'A porta {port} já está em uso. Escolha outra porta.') from exc
             import uvicorn
             config = uvicorn.Config(self.app, host=self.host, port=port, ssl_certfile=str(self.certificates.server_cert), ssl_keyfile=str(self.certificates.server_key),
-                                    access_log=False, log_config=None, log_level='warning')
+                                    proxy_headers=False, access_log=False, log_config=None, log_level='warning')
             server = uvicorn.Server(config)
             thread = threading.Thread(target=lambda: server.run(sockets=[listener]), name='nexus-rede', daemon=True)
             thread.start()
@@ -229,7 +283,8 @@ class NetworkAccess:
                     raise RuntimeError('O acesso pela rede não iniciou. Consulte runtime.log na pasta de dados.')
                 time.sleep(.05)
             self.server, self.thread, self.listener, self.port, self.addresses, self.error = server, thread, listener, port, addresses, ''
-            log.warning('Acesso pela rede ligado em %s', ', '.join(f'https://{a}:{port}' for a in addresses))
+            self.tailscale = tailscale
+            log.warning('Acesso pela rede ligado em %s', ', '.join(f'https://{a}:{port}' for a in reachable))
 
     def stop(self):
         with self.lock:
