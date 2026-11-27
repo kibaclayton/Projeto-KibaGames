@@ -15,6 +15,11 @@ export function BackendPanel() {
   const [resetting, setResetting] = useState(false);
   const [resetDone, setResetDone] = useState('');
   const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  // Entrar digitando e-mail ou nome: único jeito pela rede (a lista de perfis só aparece neste computador).
+  const [typing, setTyping] = useState(false);
+  const [identifier, setIdentifier] = useState('');
+  const [recovery, setRecovery] = useState('');
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
   const [remember, setRemember] = useState(!ON_THIS_COMPUTER);
@@ -39,7 +44,7 @@ export function BackendPanel() {
   }, [refresh, session]); // Recarrega ao sair ou expirar, para o seletor mostrar avatares atualizados.
 
   function choose(person: Profile | null, create = false) {
-    setSelected(person); setCreating(create); setResetting(false); setResetDone(''); setPassword(''); setConfirmation(''); setError('');
+    setSelected(person); setCreating(create); setTyping(false); setResetting(false); setResetDone(''); setPassword(''); setConfirmation(''); setRecovery(''); setError('');
   }
 
   async function submit(event: FormEvent) {
@@ -51,20 +56,29 @@ export function BackendPanel() {
     const api = new NexusApi();
     try {
       if (resetting && selected) {
-        await api.resetPassword(selected.id, password, confirmation, controller.signal);
+        await api.resetPassword(selected.id, password, confirmation, controller.signal, recovery);
         if (controller.signal.aborted) return;
         setResetting(false); setPassword(''); setConfirmation('');
         setResetDone(`Senha de ${selected.nome} redefinida. Sessões e aparelhos lembrados desse perfil foram desconectados; entre com a senha nova.`);
         return;
       }
-      const person = creating ? await api.createProfile(name, password, controller.signal) : selected;
-      if (controller.signal.aborted) return;
-      if (!person) return;
-      if (creating) { setProfiles(old => [...old, person]); setSelected(person); setCreating(false); }
-      const authenticated = await api.login(person.id, password, controller.signal, remember, remember ? deviceName(navigator.userAgent, ON_THIS_COMPUTER) : '');
+      const device = remember ? deviceName(navigator.userAgent, ON_THIS_COMPUTER) : '';
+      let person = selected;
+      if (creating) {
+        const created = await api.createProfile(name, password, controller.signal, email);
+        if (controller.signal.aborted) return;
+        if (created.situacao !== 'ativo') {
+          setCreating(false); setSelected(null); setName(''); setEmail(''); setPassword(''); setConfirmation('');
+          setResetDone(`Cadastro de ${created.nome} enviado. Você poderá entrar depois que o administrador aprovar.`);
+          return;
+        }
+        person = created; setProfiles(old => [...old, created]); setSelected(created); setCreating(false);
+      }
+      if (!person && !typing) return;
+      const authenticated = person ? await api.login(person.id, password, controller.signal, remember, device) : await api.loginAs(identifier, password, controller.signal, remember, device);
       if (controller.signal.aborted) return;
       enter(authenticated);
-      setPassword(''); setConfirmation(''); setName('');
+      setPassword(''); setConfirmation(''); setName(''); setEmail(''); setIdentifier('');
     } catch (cause) { if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Não foi possível entrar.'); }
     finally { if (!controller.signal.aborted) setBusy(false); }
   }
@@ -85,20 +99,27 @@ export function BackendPanel() {
       <div className="control-row"><Button onClick={refreshSummary}><RefreshCw size={15} /> Atualizar biblioteca</Button><Button disabled={busy} onClick={async () => { setBusy(true); try { await leave(); setSelected(null); setRefresh(n => n + 1); } catch { setError('Você saiu neste aparelho. A sessão remota expirará automaticamente.'); } finally { setBusy(false); } }}><LogOut size={15} /> Sair do perfil</Button></div>
     </> : online && <>
       <div className="profile-grid">{profiles.map(person => <button disabled={busy} className={`profile-choice ${selected?.id === person.id && !creating ? 'selected' : ''}`} aria-pressed={selected?.id === person.id && !creating} key={person.id} onClick={() => choose(person)}><AvatarImage profileId={person.id} avatarId={person.avatar_id} name={person.nome} /><span>{person.nome}</span></button>)}</div>
-      {!creating && <Button disabled={busy} onClick={() => choose(null, true)}>Criar perfil</Button>}
-      {(selected || creating) && <form onSubmit={submit}>
-        <h3 className="login-heading">{creating ? 'Seu novo perfil' : resetting ? `Nova senha para ${selected?.nome}` : `Entrar como ${selected?.nome}`}</h3>
+      {!creating && <div className="control-row">
+        {!typing && <Button disabled={busy} onClick={() => { choose(null); setTyping(true); }}>Entrar com e-mail ou nome</Button>}
+        <Button disabled={busy} onClick={() => choose(null, true)}>Criar cadastro</Button>
+      </div>}
+      {(selected || creating || typing) && <form onSubmit={submit}>
+        <h3 className="login-heading">{creating ? 'Criar cadastro' : resetting ? `Nova senha para ${selected?.nome}` : selected ? `Entrar como ${selected.nome}` : 'Entrar'}</h3>
+        {typing && !selected && <><label htmlFor="login-identifier" className="field-label">E-mail ou nome</label><input className="input" id="login-identifier" value={identifier} onChange={e => setIdentifier(e.target.value)} required maxLength={120} autoComplete="username" disabled={busy} /></>}
         {resetting && <p className="muted reset-note">A senha é redefinida sem pedir a antiga, por isso só funciona neste computador. Ao confirmar, todas as sessões e aparelhos lembrados deste perfil são desconectados e o evento fica registrado.</p>}
-        {creating && <><label htmlFor="profile-name" className="field-label">Nome do perfil</label><input className="input" id="profile-name" value={name} onChange={e => setName(e.target.value)} required maxLength={60} autoComplete="nickname" disabled={busy} /></>}
-        <label className="field-label" htmlFor="profile-password">{resetting ? 'Senha nova' : 'Senha'}</label><input id="profile-password" className="input" type="password" autoComplete={newPassword ? 'new-password' : 'current-password'} value={password} onChange={e => setPassword(e.target.value)} minLength={newPassword ? 8 : 1} maxLength={256} required disabled={busy} />
+        {creating && <><label htmlFor="profile-name" className="field-label">Nome do perfil</label><input className="input" id="profile-name" value={name} onChange={e => setName(e.target.value)} required maxLength={60} autoComplete="nickname" disabled={busy} />
+          <label htmlFor="profile-email" className="field-label">E-mail</label><input className="input" id="profile-email" type="email" value={email} onChange={e => setEmail(e.target.value)} required={profiles.length > 0 || !ON_THIS_COMPUTER} maxLength={120} autoComplete="email" disabled={busy} />
+          <p className="muted reset-note">A senha precisa de pelo menos 10 caracteres, com letras e números, sem o seu nome. Depois do primeiro perfil, o administrador aprova cada cadastro.</p></>}
+        <label className="field-label" htmlFor="profile-password">{resetting ? 'Senha nova' : 'Senha'}</label><input id="profile-password" className="input" type="password" autoComplete={newPassword ? 'new-password' : 'current-password'} value={password} onChange={e => setPassword(e.target.value)} minLength={creating ? 10 : newPassword ? 8 : 1} maxLength={256} required disabled={busy} />
         {newPassword && <><label className="field-label" htmlFor="profile-confirmation">Confirmar senha</label><input id="profile-confirmation" className="input" type="password" autoComplete="new-password" value={confirmation} onChange={e => setConfirmation(e.target.value)} minLength={8} maxLength={256} required disabled={busy} /></>}
+        {resetting && <><label className="field-label" htmlFor="profile-recovery">Código de recuperação (pedido só para o administrador)</label><input id="profile-recovery" className="input" value={recovery} onChange={e => setRecovery(e.target.value)} maxLength={64} autoComplete="off" disabled={busy} /></>}
         {!resetting && <label className="remember-row"><input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} disabled={busy} /><span><strong>Lembrar neste aparelho</strong><small>Entra sozinho nas próximas aberturas, por até 90 dias sem uso. Use só em aparelhos seus; dá para esquecer um aparelho em Conta.</small></span></label>}
-        <div className="control-row"><Button type="submit" variant="primary" disabled={busy}>{busy ? 'Aguarde…' : creating ? 'Criar e entrar' : resetting ? 'Redefinir senha' : 'Entrar'}</Button><Button disabled={busy} onClick={() => resetting ? choose(selected) : choose(null)}>Cancelar</Button></div>
+        <div className="control-row"><Button type="submit" variant="primary" disabled={busy}>{busy ? 'Aguarde…' : creating ? 'Enviar cadastro' : resetting ? 'Redefinir senha' : 'Entrar'}</Button><Button disabled={busy} onClick={() => resetting ? choose(selected) : choose(null)}>Cancelar</Button></div>
         {!creating && !resetting && selected && (ON_THIS_COMPUTER
           ? <p className="muted reset-link"><button type="button" className="link-button" disabled={busy} onClick={() => { setResetting(true); setPassword(''); setConfirmation(''); setError(''); setResetDone(''); }}><KeyRound size={13} /> Esqueci a senha</button></p>
           : <p className="muted reset-link">Esqueceu a senha? Ela só pode ser redefinida no computador onde o Nexus está instalado.</p>)}
       </form>}
-      {!selected && !creating && <p className="muted">Seu perfil fica salvo neste computador. Para entrar novamente, basta selecioná-lo e informar a senha.</p>}
+      {!selected && !creating && !typing && <p className="muted">{ON_THIS_COMPUTER ? 'Escolha o seu perfil acima ou entre com e-mail. Ainda não tem conta? Use Criar cadastro.' : 'Entre com o seu e-mail ou nome. Ainda não tem conta? Use Criar cadastro.'}</p>}
     </>}
   </section>;
 }

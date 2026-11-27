@@ -4,6 +4,8 @@ from nexus_backend import covers
 from nexus_backend.api import create_app
 
 
+from tests.accounts_helper import approve, new_account
+
 STEAM_RESPONSE = {'total': 4, 'items': [{'id': 1434950, 'name': 'Alan Wake 2', 'tiny_image': 'https://x/capsule.jpg', 'type': 'app'}, {'id': 'não-numérico', 'name': 'Falso'},
                                         {'id': 598190, 'name': 'Alan Wake - Official Soundtrack', 'type': 'app'}, {'id': 108710, 'name': 'Alan Wake', 'type': 'app'}]}
 WIKIPEDIA_PT = {'query': {'pages': {
@@ -29,7 +31,8 @@ def fake_fetch(responses):
 
 
 def profile(client, name='Clayton'):
-    created = client.post('/api/perfis', json={'nome': name, 'senha': 'senha-teste-123'})
+    created = client.post('/api/perfis', json=new_account(name))
+    approve(client)
     session = client.post('/api/sessao', json={'perfil_id': created.json()['id'], 'senha': 'senha-teste-123'})
     return {'Authorization': 'Bearer ' + session.json()['token']}
 

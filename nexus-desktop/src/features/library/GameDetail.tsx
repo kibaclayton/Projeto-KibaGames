@@ -19,7 +19,7 @@ const sourceName = (source: string) => SOURCE_NAMES[source as ExternalSource] ??
  * ficha da obra, números da sua jornada e a ficha completa. O que muda com frequência é salvo aqui; o resto abre o editor.
  */
 export function GameDetail({ gameId, collections, onBack, onEdit, onTrophies, onChanged }: { gameId: number; collections: Collection[]; onBack: () => void; onEdit: () => void; onTrophies: () => void; onChanged: () => void }) {
-  const { api } = useBackend();
+  const { api, summary } = useBackend();
   const [game, setGame] = useState<GameDetails | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -53,7 +53,7 @@ export function GameDetail({ gameId, collections, onBack, onEdit, onTrophies, on
   const collection = collections.find(c => c.id === game.colecao_id);
   const origin = safeHttpsUrl(game.url_origem);
   const sheet = game.ficha;
-  const linked = game.fonte_externa === 'steam' || game.fonte_externa === 'retroachievements';
+  const linked = summary?.acesso.permissoes.trofeus !== false && (game.fonte_externa === 'steam' || game.fonte_externa === 'retroachievements');
   const released = formatDate(game.data_lancamento);
   const times: [string, number | null][] = [['História', sheet.tempo_historia], ['Com extras', sheet.tempo_extras], ['100%', sheet.tempo_completo]];
   const hasTimes = times.some(([, minutes]) => minutes);

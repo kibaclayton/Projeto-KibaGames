@@ -9,8 +9,11 @@ from nexus_backend import network
 from nexus_backend.api import create_app
 
 
+from tests.accounts_helper import approve, new_account
+
 def profile(client, name='Clayton'):
-    created = client.post('/api/perfis', json={'nome': name, 'senha': 'senha-teste-123'})
+    created = client.post('/api/perfis', json=new_account(name))
+    approve(client)
     assert created.status_code == 201, created.text
     session = client.post('/api/sessao', json={'perfil_id': created.json()['id'], 'senha': 'senha-teste-123'})
     assert session.status_code == 200
@@ -55,9 +58,9 @@ def test_certificates_are_issued_once_and_reissued_only_when_addresses_change(tm
 
 def test_network_access_is_off_by_default_and_cannot_be_changed_from_the_network(tmp_path):
     app = create_app(tmp_path)
-    with TestClient(app, client=('192.168.1.9', 50000)) as remote:
+    with TestClient(app, client=('127.0.0.1', 50000)) as local, TestClient(app, client=('192.168.1.9', 50000)) as remote:
         assert remote.get('/api/acesso-rede').status_code == 401
-        _, headers = profile(remote)
+        _, headers = profile(local)  # o primeiro perfil só nasce no computador
         status = remote.get('/api/acesso-rede', headers=headers).json()
         assert status['ativo'] is False and status['executando'] is False and status['local'] is False
         assert remote.put('/api/acesso-rede', headers=headers, json={'ativo': True}).status_code == 403
@@ -123,7 +126,7 @@ def test_host_and_origin_policy_follow_the_listener(tmp_path):
             with TestClient(app, base_url=f'https://192.168.50.7:{port}', client=('192.168.50.8', 1)) as lan:
                 assert lan.get('/api/saude').status_code == 200
                 own = {'Origin': f'https://192.168.50.7:{port}'}
-                assert lan.post('/api/perfis', json={'nome': 'Celular', 'senha': 'senha-teste-123'}, headers=own).status_code == 201
+                assert lan.post('/api/perfis', json=new_account('Celular'), headers=own).status_code == 201
                 foreign = {'Origin': 'https://evil.example'}
                 assert lan.post('/api/perfis', json={'nome': 'Intruso', 'senha': 'senha-teste-123'}, headers=foreign).status_code == 403
             with TestClient(app, base_url=f'https://meu-pc:{port}', client=('192.168.50.8', 1)) as named:

@@ -698,3 +698,21 @@ input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer;
   .quick-confirm { grid-template-columns: 1fr; }
   .quick-confirm .quick-cover { width: 140px; justify-self: center; }
 }
+
+/* Painel do administrador */
+.admin-panel { display: grid; gap: 14px; }
+.admin-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.admin-person { border: 1px solid var(--border); border-radius: 14px; padding: 14px 16px; background: var(--surface); }
+.admin-person.is-pendente { border-color: #ffb02088; }
+.admin-person.is-bloqueado { opacity: .75; }
+.admin-person-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: center; }
+.admin-person-head small { display: block; color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+.admin-person p.muted { font-size: 12px; margin: 10px 0 0; }
+.admin-switches { border: 0; padding: 0; margin: 14px 0 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px; }
+.admin-switches legend { font-size: 12px; margin-bottom: 8px; }
+.admin-switches label { display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--border); border-radius: 10px; padding: 10px; cursor: pointer; }
+.admin-switches label.is-locked { opacity: .65; cursor: default; }
+.admin-switches strong { font-size: 12px; }
+.admin-switches small { display: block; font-size: 11px; color: var(--muted); }
+.admin-recovery h3 { display: flex; gap: 8px; align-items: center; }
+.recovery-code { font-family: ui-monospace, Consolas, monospace; font-size: 20px; letter-spacing: 2px; user-select: all; }

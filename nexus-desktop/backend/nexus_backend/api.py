@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 import http.client
 import json
 import logging
+import secrets
 from pathlib import Path
 import sqlite3
 import threading
@@ -20,8 +21,8 @@ from starlette.concurrency import run_in_threadpool
 from .covers import DETAILS_CACHE_SECONDS, SEARCH_CACHE_SECONDS, SOURCES, Cache, Throttle, download_cover, fetch_preview, game_details, search_covers
 from .database import Database, data_directory, normalize
 from .images import MAX_BYTES, download_image, store_image
-from . import avatars, igdb, maintenance, trophies
-from .models import (AvatarSlot, CandidateRef, CollectionInput, Crop, DeviceToken, GameInput, ImageRef, Login, NetworkInput, OrderInput, PasswordChange, PasswordReset,
+from . import accounts, avatars, igdb, maintenance, trophies
+from .models import (AdminConfirm, AdminUpdate, AvatarSlot, CandidateRef, CollectionInput, Crop, DeviceToken, GameInput, ImageRef, Login, NetworkInput, OrderInput, PasswordChange, PasswordReset,
                      PreferencesInput, ProfileCreate, RemoteImage, TrophyImportInput, TrophySource, TrophySourceInput, TrophySyncInput)
 from .network import LOOPBACK, NetworkAccess
 from .security import Sessions, check_password, device_login, encode_password, forget_device, forget_devices, list_devices, remember_device
@@ -98,6 +99,9 @@ def create_app(directory: Path | None = None):
     search_cache, details_cache = Cache(SEARCH_CACHE_SECONDS), Cache(DETAILS_CACHE_SECONDS)
     device_throttle = Throttle(limit=30, window=60)
     reset_throttle = Throttle(limit=3, window=300)
+    register_throttle = Throttle(limit=5, window=3600)  # cadastros vindos pela rede, por endereço
+    unknown_login_throttle = Throttle(limit=10, window=60)
+    decoy_hash = encode_password(secrets.token_urlsafe(24))
     trophy_throttle = Throttle(limit=20, window=300)  # listas, importações e sincronizações de troféus por perfil
     trophy_view_throttle = Throttle(limit=60, window=300)  # visualizador de conquistas por jogo
     complete_throttle = Throttle(limit=3, window=600)  # capas em lote pela Steam: dezenas de pedidos por execução
@@ -112,10 +116,17 @@ def create_app(directory: Path | None = None):
     app.add_middleware(LocalRequests, allowed_hosts=network.allowed_hosts)
     bearer = HTTPBearer(auto_error=False)
 
-    def current_user(credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)]):
+    def current_user(request: Request, credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)]):
         user_id = sessions.user(credentials.credentials) if credentials and credentials.scheme.lower() == 'bearer' else None
-        if user_id is None:
+        row = None
+        if user_id is not None:
+            with db.connection() as conn:
+                row = conn.execute('SELECT papel,situacao,permissoes FROM usuarios WHERE id=?', (user_id,)).fetchone()
+        if row is None or row['situacao'] != 'ativo':
             raise HTTPException(401, 'Selecione seu perfil e entre novamente.', headers={'WWW-Authenticate': 'Bearer'})
+        needed = accounts.required_permission(request.method, request.url.path)
+        if needed and not accounts.permissions(row)[needed]:
+            raise HTTPException(403, 'Seu perfil não tem acesso a esta parte. Peça ao administrador.')
         return user_id
 
     User = Annotated[int, Depends(current_user)]
@@ -135,32 +146,77 @@ def create_app(directory: Path | None = None):
             version = conn.execute('PRAGMA user_version').fetchone()[0]
         return {'status': 'ok', 'versao': '0.3.0', 'banco': 'SQLite', 'schema': version, 'build': app.state.runtime.get('build', 'dev'), 'instalado': app.state.runtime.get('instalado', False)}
 
+    def client_host(request: Request) -> str:
+        return request.client.host if request.client else ''
+
+    # Contas ainda não aprovadas ou bloqueadas recebem o motivo só depois de acertar a senha.
+    NOT_ACTIVE = {'pendente': 'Seu cadastro ainda aguarda a aprovação do administrador.', 'bloqueado': 'Este perfil está bloqueado. Fale com o administrador.'}
+
     @app.get('/api/perfis')
-    def profiles():
+    def profiles(request: Request):
+        # A lista de nomes só aparece neste computador; pela rede (e de fora, no futuro) a pessoa digita e-mail ou nome.
+        if accounts.is_remote(client_host(request)):
+            return []
         with db.connection() as conn:
-            return [dict(r) for r in conn.execute('SELECT id,nome,avatar_id FROM usuarios ORDER BY nome_chave')]
+            return [dict(r) for r in conn.execute("SELECT id,nome,avatar_id FROM usuarios WHERE situacao='ativo' ORDER BY nome_chave")]
 
     @app.post('/api/perfis', status_code=201)
-    def create_profile(model: ProfileCreate):
+    def create_profile(model: ProfileCreate, request: Request):
+        """Cadastro. O primeiro perfil (só neste computador) é o administrador; os demais ficam pendentes de aprovação."""
+        host = client_host(request)
+        remote = accounts.is_remote(host)
+        if remote and not register_throttle.allow(hash(host)):
+            raise HTTPException(429, 'Muitos cadastros seguidos. Tente novamente mais tarde.', headers={'Retry-After': '3600'})
         encoded = encode_password(model.senha)
-        try:
-            with db.connection() as conn:
-                cursor = conn.execute('INSERT INTO usuarios(nome,nome_chave,senha_hash) VALUES(?,?,?)', (model.nome, normalize(model.nome), encoded))
-                return {'id': cursor.lastrowid, 'nome': model.nome, 'avatar_id': None}
-        except sqlite3.IntegrityError as exc:
-            raise HTTPException(409, 'Já existe um perfil com esse nome.') from exc
+        with db.connection() as conn:
+            conn.execute('BEGIN IMMEDIATE')
+            first = conn.execute('SELECT count(*) FROM usuarios').fetchone()[0] == 0
+            if first and remote:
+                raise HTTPException(403, 'O primeiro perfil precisa ser criado no computador onde o Nexus está instalado.')
+            email = ''
+            if model.email or not first:
+                try:
+                    email = accounts.clean_email(model.email)
+                except ValueError as exc:
+                    raise HTTPException(422, str(exc)) from exc
+            problem = accounts.password_problem(model.senha, model.nome, email)
+            if problem:
+                raise HTTPException(422, problem)
+            if not first and conn.execute("SELECT count(*) FROM usuarios WHERE situacao='pendente'").fetchone()[0] >= accounts.MAX_PENDING:
+                raise HTTPException(429, 'Há cadastros demais aguardando aprovação. Fale com o administrador.')
+            role, state = ('admin', 'ativo') if first else ('usuario', 'pendente')
+            try:
+                cursor = conn.execute('INSERT INTO usuarios(nome,nome_chave,senha_hash,email,papel,situacao) VALUES(?,?,?,?,?,?)',
+                                      (model.nome, normalize(model.nome), encoded, email, role, state))
+            except sqlite3.IntegrityError as exc:
+                raise HTTPException(409, 'Já existe um cadastro com esse nome ou e-mail.') from exc
+        logging.getLogger('nexus.conta').warning('Cadastro criado (%s).', state)
+        return {'id': cursor.lastrowid, 'nome': model.nome, 'avatar_id': None, 'situacao': state}
 
     @app.post('/api/sessao')
-    def login(model: Login):
+    def login(model: Login, request: Request):
+        if bool(model.perfil_id) == bool(model.identificador.strip()):
+            raise HTTPException(422, 'Informe o perfil ou o e-mail/nome.')
         # Lock makes login atomic with password change/session revocation.
         with sessions.lock:
-            if not sessions.allow_attempt(model.perfil_id):
-                raise HTTPException(429, 'Muitas tentativas. Aguarde um minuto.', headers={'Retry-After': '60'})
             with db.connection() as conn:
-                profile = conn.execute('SELECT * FROM usuarios WHERE id=?', (model.perfil_id,)).fetchone()
-            if not profile or not check_password(model.senha, profile['senha_hash']):
+                if model.perfil_id:
+                    profile = conn.execute('SELECT * FROM usuarios WHERE id=?', (model.perfil_id,)).fetchone()
+                else:
+                    typed = model.identificador.strip()
+                    profile = (conn.execute("SELECT * FROM usuarios WHERE email<>'' AND email=?", (typed.lower(),)).fetchone() if '@' in typed else None) \
+                        or conn.execute('SELECT * FROM usuarios WHERE nome_chave=?', (normalize(typed),)).fetchone()
+            if profile:
+                if not sessions.allow_attempt(profile['id']):
+                    raise HTTPException(429, 'Muitas tentativas. Aguarde um minuto.', headers={'Retry-After': '60'})
+            elif not unknown_login_throttle.allow(hash(client_host(request))):
+                raise HTTPException(429, 'Muitas tentativas. Aguarde um minuto.', headers={'Retry-After': '60'})
+            # A conta inexistente também paga o custo da verificação, para o tempo de resposta não revelar quem existe.
+            if not check_password(model.senha, profile['senha_hash'] if profile else decoy_hash) or not profile:
                 raise HTTPException(401, 'Perfil ou senha incorretos.')
-            sessions.clear_attempts(model.perfil_id)
+            sessions.clear_attempts(profile['id'])
+            if profile['situacao'] != 'ativo':
+                raise HTTPException(403, NOT_ACTIVE[profile['situacao']])
             result = {'token': sessions.create(profile['id']), 'expira_em_segundos': 43200, 'perfil': {k: profile[k] for k in ('id', 'nome', 'avatar_id')}, 'aparelho_token': None, 'aparelho_id': None}
             if model.lembrar:
                 with db.connection() as conn:
@@ -177,7 +233,7 @@ def create_app(directory: Path | None = None):
             device = device_login(conn, model.token)
             if not device:
                 raise HTTPException(401, 'Este aparelho não está mais lembrado. Entre com a senha.')
-            profile = conn.execute('SELECT id,nome,avatar_id FROM usuarios WHERE id=?', (device['user_id'],)).fetchone()
+            profile = conn.execute("SELECT id,nome,avatar_id FROM usuarios WHERE id=? AND situacao='ativo'", (device['user_id'],)).fetchone()
             if not profile:
                 raise HTTPException(401, 'Perfil não encontrado.')
             return {'token': sessions.create(profile['id']), 'expira_em_segundos': 43200, 'perfil': dict(profile), 'aparelho_token': device['token'], 'aparelho_id': device['id']}
@@ -232,14 +288,104 @@ def create_app(directory: Path | None = None):
             raise HTTPException(429, 'Muitas redefinições seguidas. Aguarde alguns minutos.', headers={'Retry-After': '300'})
         with sessions.lock:
             with db.connection() as conn:
-                profile = conn.execute('SELECT id,nome FROM usuarios WHERE id=?', (profile_id,)).fetchone()
+                profile = conn.execute('SELECT id,nome,papel,recuperacao_hash FROM usuarios WHERE id=?', (profile_id,)).fetchone()
                 if not profile:
                     raise HTTPException(404, 'Perfil não encontrado.')
+                if profile['papel'] == 'admin' and profile['recuperacao_hash'] and not check_password(model.codigo.strip().upper(), profile['recuperacao_hash']):
+                    raise HTTPException(403, 'Para redefinir a senha do administrador, informe o código de recuperação.')
                 conn.execute('UPDATE usuarios SET senha_hash=? WHERE id=?', (encode_password(model.nova_senha), profile_id))
                 forget_devices(conn, profile_id)
             sessions.revoke_user(profile_id)
             sessions.clear_attempts(profile_id)
         logging.getLogger('nexus.conta').warning('Senha do perfil "%s" redefinida neste computador.', profile['nome'])
+
+    def admin_here(request: Request, user_id: User) -> int:
+        """Administração: só o administrador, e só neste computador."""
+        if not from_this_computer(request):
+            raise HTTPException(403, 'A administração só pode ser feita no computador onde o Nexus está instalado.')
+        with db.connection() as conn:
+            if conn.execute('SELECT papel FROM usuarios WHERE id=?', (user_id,)).fetchone()['papel'] != 'admin':
+                raise HTTPException(403, 'Só o administrador pode fazer isto.')
+        return user_id
+
+    Admin = Annotated[int, Depends(admin_here)]
+
+    def other_account(conn, target: int):
+        row = conn.execute('SELECT * FROM usuarios WHERE id=?', (target,)).fetchone()
+        if not row:
+            raise HTTPException(404, 'Perfil não encontrado.')
+        if row['papel'] == 'admin':
+            raise HTTPException(409, 'A conta do administrador não pode ser alterada por aqui.')
+        return row
+
+    @app.get('/api/admin/usuarios')
+    def admin_users(admin: Admin):
+        with db.connection() as conn:
+            return {'itens': accounts.listing(conn), 'tem_codigo': bool(conn.execute('SELECT recuperacao_hash FROM usuarios WHERE id=?', (admin,)).fetchone()[0])}
+
+    @app.patch('/api/admin/usuarios/{target}')
+    def admin_update(target: int, model: AdminUpdate, admin: Admin):
+        with sessions.lock:
+            with db.connection() as conn:
+                row = other_account(conn, target)
+                if model.situacao:
+                    conn.execute('UPDATE usuarios SET situacao=? WHERE id=?', (model.situacao, target))
+                if model.permissoes is not None:
+                    merged = {**{k: v for k, v in accounts.permissions(row).items() if k in accounts.GRANTABLE}, **model.permissoes}
+                    conn.execute('UPDATE usuarios SET permissoes=? WHERE id=?', (json.dumps(merged), target))
+                if model.email is not None:
+                    try:
+                        conn.execute('UPDATE usuarios SET email=? WHERE id=?', (accounts.clean_email(model.email) if model.email.strip() else '', target))
+                    except ValueError as exc:
+                        raise HTTPException(422, str(exc)) from exc
+                    except sqlite3.IntegrityError as exc:
+                        raise HTTPException(409, 'Já existe um cadastro com esse e-mail.') from exc
+                if model.situacao == 'bloqueado':
+                    forget_devices(conn, target)
+                result = next(item for item in accounts.listing(conn) if item['id'] == target)
+            if model.situacao == 'bloqueado':
+                sessions.revoke_user(target)
+        logging.getLogger('nexus.conta').warning('Administrador alterou o perfil %s (situação %s).', target, result['situacao'])
+        return result
+
+    @app.put('/api/admin/usuarios/{target}/senha', status_code=204)
+    def admin_password(target: int, model: PasswordReset, admin: Admin):
+        with sessions.lock:
+            with db.connection() as conn:
+                row = other_account(conn, target)
+                problem = accounts.password_problem(model.nova_senha, row['nome'], row['email'])
+                if problem:
+                    raise HTTPException(422, problem)
+                conn.execute('UPDATE usuarios SET senha_hash=? WHERE id=?', (encode_password(model.nova_senha), target))
+                forget_devices(conn, target)
+            sessions.revoke_user(target)
+            sessions.clear_attempts(target)
+        logging.getLogger('nexus.conta').warning('Administrador redefiniu a senha do perfil %s.', target)
+
+    @app.delete('/api/admin/usuarios/{target}', status_code=204)
+    def admin_refuse(target: int, admin: Admin):
+        """Recusar um cadastro pendente. Contas já usadas não são apagadas (bloqueie), para ninguém perder jogos."""
+        with db.connection() as conn:
+            conn.execute('BEGIN IMMEDIATE')
+            row = other_account(conn, target)
+            if row['situacao'] != 'pendente':
+                raise HTTPException(409, 'Só cadastros pendentes podem ser recusados. Para os demais, use Bloquear.')
+            conn.execute('DELETE FROM usuarios WHERE id=?', (target,))
+
+    @app.post('/api/admin/codigo-recuperacao')
+    def admin_recovery_code(model: AdminConfirm, admin: Admin):
+        """Gera o código que passa a ser exigido para redefinir a senha do administrador. É mostrado uma única vez."""
+        with sessions.lock:
+            if not sessions.allow_attempt(admin):
+                raise HTTPException(429, 'Muitas tentativas. Aguarde um minuto.', headers={'Retry-After': '60'})
+            with db.connection() as conn:
+                if not check_password(model.senha_atual, conn.execute('SELECT senha_hash FROM usuarios WHERE id=?', (admin,)).fetchone()[0]):
+                    raise HTTPException(401, 'Senha atual incorreta.')
+                alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+                code = '-'.join(''.join(secrets.choice(alphabet) for _ in range(4)) for _ in range(4))
+                conn.execute('UPDATE usuarios SET recuperacao_hash=? WHERE id=?', (encode_password(code), admin))
+            sessions.clear_attempts(admin)
+        return {'codigo': code}
 
     @app.put('/api/conta/avatar')
     def avatar(model: ImageRef, user_id: User):
@@ -328,13 +474,15 @@ def create_app(directory: Path | None = None):
         with db.connection() as conn:
             row = conn.execute('SELECT count(*) total, coalesce(sum(progresso>0 AND progresso<100),0) em_andamento, coalesce(sum(progresso=100),0) concluidos, coalesce(sum(favorito),0) favoritos FROM jogos WHERE usuario_id=?', (user_id,)).fetchone()
             collections = conn.execute('SELECT count(*) FROM colecoes WHERE usuario_id=?', (user_id,)).fetchone()[0]
+            account_row = conn.execute('SELECT papel,permissoes FROM usuarios WHERE id=?', (user_id,)).fetchone()
             shelves = {shelf: 0 for shelf in SHELVES}
             shelves.update({r['situacao']: r['total'] for r in conn.execute(f'SELECT {SHELF_SQL} situacao, count(*) total FROM jogos WHERE usuario_id=? GROUP BY 1', (user_id,))})
             platforms = [r['plataforma'] for r in conn.execute('SELECT plataforma, count(*) total FROM jogos WHERE usuario_id=? GROUP BY plataforma ORDER BY total DESC, plataforma', (user_id,))]
             numbers = conn.execute('SELECT coalesce(sum(minutos_jogados),0) minutos, coalesce(sum(trofeus_obtidos),0) trofeus_obtidos, '
                                    'coalesce(sum(trofeus_total),0) trofeus_total, coalesce(sum(trofeus_total>0 AND trofeus_obtidos=trofeus_total),0) platinados '
                                    'FROM jogos WHERE usuario_id=?', (user_id,)).fetchone()
-        return {**dict(row), **dict(numbers), 'colecoes': collections, 'situacoes': shelves, 'plataformas': platforms}
+        return {**dict(row), **dict(numbers), 'colecoes': collections, 'situacoes': shelves, 'plataformas': platforms,
+                'acesso': {'papel': account_row['papel'], 'permissoes': accounts.permissions(account_row)}}
 
     @app.get('/api/sugestao')
     def suggestion(user_id: User, tempo: Literal['qualquer', 'curto', 'medio', 'longo'] = 'qualquer', exceto: int | None = Query(None, gt=0)):
@@ -931,10 +1079,12 @@ def create_app(directory: Path | None = None):
         return FileResponse(path, media_type='image/webp')
 
     @app.get('/api/perfis/{profile_id}/avatar')
-    def public_avatar(profile_id: int):
+    def public_avatar(profile_id: int, request: Request):
         # Only the selected thumbnail is public, for the local profile chooser.
+        if accounts.is_remote(client_host(request)):
+            raise HTTPException(404, 'Perfil sem avatar.')
         with db.connection() as conn:
-            profile = conn.execute('SELECT avatar_id FROM usuarios WHERE id=?', (profile_id,)).fetchone()
+            profile = conn.execute("SELECT avatar_id FROM usuarios WHERE id=? AND situacao='ativo'", (profile_id,)).fetchone()
         if not profile or not profile['avatar_id']:
             raise HTTPException(404, 'Perfil sem avatar.')
         path = db.directory / 'images' / f'{profile["avatar_id"]}.thumb.webp'

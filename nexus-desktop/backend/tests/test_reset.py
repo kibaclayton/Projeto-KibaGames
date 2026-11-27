@@ -3,16 +3,19 @@ from fastapi.testclient import TestClient
 from nexus_backend.api import create_app
 
 
+from tests.accounts_helper import approve, new_account
+
 def make_profile(client, name='Clayton'):
-    created = client.post('/api/perfis', json={'nome': name, 'senha': 'senha-antiga-123'})
+    created = client.post('/api/perfis', json=new_account(name, 'senha-antiga-123'))
+    approve(client)
     assert created.status_code == 201, created.text
     return created.json()['id']
 
 
 def test_reset_is_refused_from_the_network_but_works_on_this_computer(tmp_path):
     app = create_app(tmp_path)
-    with TestClient(app, client=('192.168.15.50', 5000)) as phone:
-        user = make_profile(phone)
+    with TestClient(app, client=('127.0.0.1', 5000)) as pc, TestClient(app, client=('192.168.15.50', 5000)) as phone:
+        user = make_profile(pc)  # o primeiro perfil só nasce no computador
         refused = phone.put(f'/api/perfis/{user}/redefinir-senha', json={'nova_senha': 'senha-nova-456', 'confirmar_senha': 'senha-nova-456'})
         assert refused.status_code == 403 and 'neste computador' in refused.json()['detail']
         assert phone.post('/api/sessao', json={'perfil_id': user, 'senha': 'senha-antiga-123'}).status_code == 200, 'the old password still works after a refused reset'

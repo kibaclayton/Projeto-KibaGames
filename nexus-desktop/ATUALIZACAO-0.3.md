@@ -265,6 +265,23 @@ Sem mudança de esquema (continua v7): a situação usa o campo `status_avancado
 
 Testes: back-end **94** (4 novos em `test_shelves.py`: prateleiras e filtros, números do resumo por perfil, sorteio, filtro adulto), front-end **32** (2 novos em `status.test.mjs`), TypeScript estrito e build aprovados. Verificado no navegador com a biblioteca sintética: Início, sorteio, adição rápida de Celeste pela Steam (capa, ficha e fundo), página do jogo, editor em abas, Meus jogos, Ajustes e tela de celular 375 px sem rolagem lateral.
 
+## Ajustes só para quem entrou (26/11/2026)
+
+Sem login, **Ajustes** mostra apenas o Perfil (escolher ou criar); Importar e troféus, Aparência, Celular e Backup e atualização, além do botão de tema no topo, aparecem só com sessão. As rotas dessas áreas já exigiam sessão no serviço. 
+## Cadastro com aprovação, administrador e permissões (26/11/2026)
+
+Decisão do usuário: o acesso será pela internet no futuro (domínio, plano, e-mail); hoje o servidor é o próprio computador. Perguntas sem resposta (dado pedido, aprovação, o que controlar) foram resolvidas com a opção mais segura. Esquema SQLite **v8**: `usuarios.email` (único quando preenchido), `papel` (admin/usuario), `situacao` (ativo/pendente/bloqueado), `permissoes` (JSON) e `recuperacao_hash`; o perfil mais antigo vira administrador.
+
+- **Cadastro** (tela de entrada, no computador ou pelo celular no mesmo Wi-Fi em HTTPS): nome, e-mail e senha de 10+ caracteres com letras e números, sem o nome, recusando senhas comuns. Nasce pendente. O primeiro perfil só pode ser criado no computador. Endereço residencial não é coletado. O e-mail ainda não é confirmado por mensagem (não há serviço de envio).
+- **Entrada:** pela rede a lista de perfis e as fotos não aparecem; entra-se com e-mail ou nome. Conta inexistente e senha errada respondem igual; pendente e bloqueado só são informados depois da senha certa. Limites por conta, por endereço e para cadastros.
+- **Administrador** (Ajustes → Pessoas, só neste computador): aprovar ou recusar, ligar e desligar Troféus, Importar e Aparência por pessoa, bloquear (desconecta na hora), trocar senha, ajustar e-mail. Contas usadas não são apagadas. Celular e Backup/atualização são exclusivos do administrador.
+- **Permissões aplicadas no serviço** por uma única tabela de rotas (`accounts.required_permission`).
+- **Código de recuperação:** depois de gerado, "Esqueci a senha" do administrador passa a exigi-lo.
+
+**Antes de abrir para a internet (ainda não feito, e obrigatório):** o serviço decide o que é "este computador" pelo endereço de origem. Um túnel ou proxy reverso apontado para a porta local faria visitantes parecerem locais, liberando redefinição de senha e administração. Não publicar a porta local por túnel/proxy. Para acesso externo serão necessários: separar um modo "servidor exposto" que nunca trate pedidos como locais, domínio com certificado válido, confirmação e recuperação por e-mail, segundo fator para o administrador, limites persistentes, registro de acessos, backup fora da máquina, termos e aviso de privacidade (LGPD) e revisão de segurança.
+
+Testes: back-end **99** (5 novos em `test_accounts.py`), front-end 32, TypeScript e build aprovados. Verificado no navegador com a biblioteca sintética: cadastro pendente fora da lista de entrada, aba Pessoas, aprovação e chaves de permissão.
+
 ## Migração real: pendência externa (resolvida em 24/10/2026; histórico)
 
 O importador foi implementado e testado com bases isoladas, mas **os dados pessoais ainda não foram importados**. Este ambiente recebeu `PermissionError / WinError 5` ao ler `%LOCALAPPDATA%/NexusPlay/conexao.dat`. Nenhuma tentativa alterou o MySQL original.

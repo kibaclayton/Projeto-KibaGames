@@ -5,6 +5,8 @@ from fastapi.testclient import TestClient
 from nexus_backend.api import create_app
 
 
+from tests.accounts_helper import approve, new_account
+
 @pytest.fixture
 def client(tmp_path):
     with TestClient(create_app(tmp_path)) as client:
@@ -12,7 +14,8 @@ def client(tmp_path):
 
 
 def profile(client, name='Clayton'):
-    created = client.post('/api/perfis', json={'nome': name, 'senha': 'senha-teste-123'})
+    created = client.post('/api/perfis', json=new_account(name))
+    approve(client)
     assert created.status_code == 201, created.text
     session = client.post('/api/sessao', json={'perfil_id': created.json()['id'], 'senha': 'senha-teste-123'})
     assert session.status_code == 200
@@ -42,7 +45,7 @@ def test_profiles_login_password_and_revocation(client):
 
 def test_profile_duplicates_validation_redaction_rate_limit(client):
     user, headers = profile(client, 'Álvaro')
-    assert client.post('/api/perfis', json={'nome': 'alvaro', 'senha': 'senha-teste-123'}).status_code == 409
+    assert client.post('/api/perfis', json=new_account('alvaro')).status_code == 409
     invalid = client.post('/api/perfis', json={'nome': 'Outra', 'senha': 'segredo'})
     assert invalid.status_code == 422
     assert 'segredo' not in invalid.text

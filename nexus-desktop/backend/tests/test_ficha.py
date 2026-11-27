@@ -82,7 +82,7 @@ def test_sheet_is_saved_validated_and_survives_migration_from_schema_5(tmp_path)
     conn.commit(); conn.close()
     db.initialize()
     with db.connection() as conn:
-        assert conn.execute('PRAGMA user_version').fetchone()[0] == SCHEMA_VERSION == 7
+        assert conn.execute('PRAGMA user_version').fetchone()[0] == SCHEMA_VERSION == 8
         row = dict(conn.execute('SELECT nome, progresso, ficha FROM jogos').fetchone())
     assert row['nome'] == 'Control' and row['progresso'] == 30 and json.loads(row['ficha']) == {}
 
@@ -103,7 +103,7 @@ def test_game_page_background_and_rating_survive_migration_7_and_orphan_cleanup(
     conn.commit(); conn.close()
     db.initialize()
     with db.connection() as conn:
-        assert conn.execute('PRAGMA user_version').fetchone()[0] == 7 and conn.execute('PRAGMA foreign_key_check').fetchall() == []
+        assert conn.execute('PRAGMA user_version').fetchone()[0] == 8 and conn.execute('PRAGMA foreign_key_check').fetchall() == []
         assert conn.execute('SELECT capa_id, fundo_id, nota FROM jogos').fetchone()[0] == 'a' * 64
         assert conn.execute("SELECT count(*) FROM imagens").fetchone()[0] == 1
         conn.execute("INSERT INTO imagens(id,usuario_id,tipo,largura,altura,bytes) VALUES('" + 'b' * 64 + "',1,'fundo',16,9,10)")

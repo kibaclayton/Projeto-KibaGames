@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Download, HardDrive, Images, Palette, RotateCcw, Smartphone, UserRound } from 'lucide-react';
+import { Download, HardDrive, Images, Palette, RotateCcw, Smartphone, UserRound, Users } from 'lucide-react';
+import { AdminPanel } from './AdminPanel';
 import { AccountPanel } from '../../components/AccountPanel';
 import { BackendPanel } from '../../components/BackendPanel';
 import { MaintenancePanel } from '../../components/MaintenancePanel';
@@ -13,6 +14,7 @@ import { DEFAULT_PREFERENCES } from '../../theme/ThemeProvider';
 
 export const SETTINGS_TABS = [
   { id: 'perfil', label: 'Perfil', icon: UserRound },
+  { id: 'pessoas', label: 'Pessoas', icon: Users },
   { id: 'importar', label: 'Importar e troféus', icon: Download },
   { id: 'visual', label: 'Aparência', icon: Palette },
   { id: 'celular', label: 'Celular', icon: Smartphone },
@@ -24,17 +26,29 @@ export interface VisualProps { preferences: Preferences; onChange: (next: Prefer
 
 /** Ajustes: tudo que antes ficava num único pop-up, agora separado por assunto, um de cada vez. */
 export function SettingsView({ tab, onTab, visual, onLibraryChanged }: { tab: SettingsTab; onTab: (tab: SettingsTab) => void; visual: VisualProps; onLibraryChanged: () => void }) {
-  const { session } = useBackend();
-  const needsProfile = !session && tab !== 'perfil' && tab !== 'visual';
+  const { session, summary } = useBackend();
+  // Sem login só existe o Perfil (escolher ou cadastrar). Com login, cada aba depende do que o administrador liberou;
+  // o serviço aplica as mesmas regras em todas as rotas, então esconder aqui é só a parte visível.
+  const access = session ? summary?.acesso : undefined;
+  const allowed: Record<SettingsTab, boolean> = {
+    perfil: true,
+    pessoas: access?.papel === 'admin' && ON_THIS_COMPUTER,
+    importar: Boolean(access?.permissoes.importar),
+    visual: Boolean(access?.permissoes.aparencia),
+    celular: Boolean(access?.permissoes.celular),
+    dados: Boolean(access?.permissoes.dados),
+  };
+  const tabs = SETTINGS_TABS.filter(item => allowed[item.id]);
+  const current: SettingsTab = allowed[tab] ? tab : 'perfil';
   return <div className="settings-view">
-    <div className="settings-tabs" role="tablist" aria-label="Assuntos dos ajustes">{SETTINGS_TABS.map(({ id, label, icon: Icon }) => <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? 'selected' : ''} onClick={() => onTab(id)}><Icon size={16} /> {label}</button>)}</div>
-    <div className="settings-body" role="tabpanel">
-      {needsProfile && <Panel><p>Entre no seu perfil para usar esta parte.</p><Button variant="primary" onClick={() => onTab('perfil')}>Escolher meu perfil</Button></Panel>}
-      {tab === 'perfil' && <><BackendPanel /><AccountPanel /></>}
-      {tab === 'importar' && session && <><TrophyPanel onLibraryChanged={onLibraryChanged} /><BulkCovers onLibraryChanged={onLibraryChanged} /></>}
-      {tab === 'visual' && <Personalize {...visual} />}
-      {tab === 'celular' && session && (ON_THIS_COMPUTER ? <NetworkPanel /> : <Panel><p>O acesso pelo celular é ligado e desligado só no computador onde o Nexus está instalado.</p></Panel>)}
-      {tab === 'dados' && session && <><MaintenancePanel /><UpdatePanel /></>}
+    {tabs.length > 1 && <div className="settings-tabs" role="tablist" aria-label="Assuntos dos ajustes">{tabs.map(({ id, label, icon: Icon }) => <button key={id} type="button" role="tab" aria-selected={current === id} className={current === id ? 'selected' : ''} onClick={() => onTab(id)}><Icon size={16} /> {label}</button>)}</div>}
+    <div className="settings-body" role={tabs.length > 1 ? 'tabpanel' : undefined}>
+      {current === 'perfil' && <><BackendPanel /><AccountPanel /></>}
+      {current === 'pessoas' && <AdminPanel />}
+      {current === 'importar' && <><TrophyPanel onLibraryChanged={onLibraryChanged} /><BulkCovers onLibraryChanged={onLibraryChanged} /></>}
+      {current === 'visual' && <Personalize {...visual} />}
+      {current === 'celular' && (ON_THIS_COMPUTER ? <NetworkPanel /> : <Panel><p>O acesso pelo celular é ligado e desligado só no computador onde o Nexus está instalado.</p></Panel>)}
+      {current === 'dados' && <><MaintenancePanel /><UpdatePanel /></>}
     </div>
   </div>;
 }

@@ -4,7 +4,7 @@ import os
 import sqlite3
 import unicodedata
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 
 
 def normalize(value: str) -> str:
@@ -134,7 +134,22 @@ ALTER TABLE jogos ADD COLUMN fundo_id TEXT REFERENCES imagens(id);
 ALTER TABLE jogos ADD COLUMN nota INTEGER CHECK(nota BETWEEN 1 AND 5);
 PRAGMA user_version = 7;
 """,
+    # Contas: e-mail, papel (um administrador), situação do cadastro, permissões por perfil e código de recuperação do
+    # administrador. O perfil mais antigo passa a ser o administrador; os demais continuam ativos.
+    8: """
+ALTER TABLE usuarios ADD COLUMN email TEXT NOT NULL DEFAULT '';
+ALTER TABLE usuarios ADD COLUMN papel TEXT NOT NULL DEFAULT 'usuario' CHECK(papel IN ('admin','usuario'));
+ALTER TABLE usuarios ADD COLUMN situacao TEXT NOT NULL DEFAULT 'ativo' CHECK(situacao IN ('ativo','pendente','bloqueado'));
+ALTER TABLE usuarios ADD COLUMN permissoes TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE usuarios ADD COLUMN recuperacao_hash TEXT NOT NULL DEFAULT '';
+CREATE UNIQUE INDEX idx_usuarios_email ON usuarios(email) WHERE email<>'';
+UPDATE usuarios SET papel='admin' WHERE id=(SELECT min(id) FROM usuarios);
+PRAGMA user_version = 8;
+""",
 }
+# Sempre existe um administrador quando há perfis (vale também para bibliotecas importadas depois da migração).
+ENSURE_ADMIN = ("UPDATE usuarios SET papel='admin', situacao='ativo' WHERE id=(SELECT min(id) FROM usuarios) "
+                "AND NOT EXISTS (SELECT 1 FROM usuarios WHERE papel='admin')")
 # Migrações que recriam tabelas referenciadas: precisam de PRAGMA foreign_keys=OFF fora da transação; a verificação
 # foreign_key_check roda logo depois e qualquer pendência interrompe a abertura.
 MIGRATIONS_WITHOUT_FK = {7}
@@ -182,4 +197,5 @@ class Database:
                         conn.execute('PRAGMA foreign_keys=ON')
                 else:
                     conn.executescript('BEGIN IMMEDIATE;\n' + MIGRATIONS[target] + '\nCOMMIT;')
+            conn.execute(ENSURE_ADMIN)
 

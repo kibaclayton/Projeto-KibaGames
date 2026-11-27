@@ -5,8 +5,11 @@ from nexus_backend import database
 from nexus_backend.api import create_app
 
 
+from tests.accounts_helper import approve, new_account
+
 def login(client, name='Clayton', remember=True, device='Celular de teste'):
-    created = client.post('/api/perfis', json={'nome': name, 'senha': 'senha-teste-123'})
+    created = client.post('/api/perfis', json=new_account(name))
+    approve(client)
     if created.status_code == 409:
         created = type('R', (), {'json': lambda self: next(p for p in client.get('/api/perfis').json() if p['nome'] == name)})()
     session = client.post('/api/sessao', json={'perfil_id': created.json()['id'], 'senha': 'senha-teste-123', 'lembrar': remember, 'aparelho': device})

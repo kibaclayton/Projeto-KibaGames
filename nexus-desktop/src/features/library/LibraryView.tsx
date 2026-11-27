@@ -153,7 +153,7 @@ export function LibraryView({ filters, onFilters, onOpenGame, onAdd, onLogin }: 
   const clearFilters = () => { setQuery(''); previousSearch.current = ''; onFilters({ search: '', shelf: '', platform: '', genre: '', favorite: false, page: 1 }); };
   const grid = <div className={layout === 'grid' ? 'game-grid' : 'game-list'}>{games.map((game, index) => <GameCard key={game.id} game={game} list={layout === 'list'} pending={pending !== null}
     onOpen={() => onOpenGame(game.id)} onFavorite={() => void change(game.id, () => api.patchGame(game.id, { favorito: !game.favorito }))}
-    menu={{ collections, onShelf: next => void change(game.id, () => api.patchGame(game.id, shelfPatch(next))), onMoveToCollection: target => void moveToCollection(game.id, target), onMove: canReorder ? direction => move(game.id, direction) : undefined, onTrophies: () => setTrophyGame(game.id), first: index === 0, last: index === games.length - 1 }}
+    menu={{ collections, onShelf: next => void change(game.id, () => api.patchGame(game.id, shelfPatch(next))), onMoveToCollection: target => void moveToCollection(game.id, target), onMove: canReorder ? direction => move(game.id, direction) : undefined, onTrophies: summary?.acesso.permissoes.trofeus === false ? undefined : () => setTrophyGame(game.id), first: index === 0, last: index === games.length - 1 }}
     drag={dragFor(game)} />)}</div>;
   const skeleton = <div className="game-grid" aria-label="Carregando jogos" aria-busy="true">{Array.from({ length: 6 }, (_, i) => <div className="card-skeleton" key={i} />)}</div>;
   const pages = Math.max(1, Math.ceil(total / limit));

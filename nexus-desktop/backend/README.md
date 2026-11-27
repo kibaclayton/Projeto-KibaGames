@@ -104,6 +104,7 @@ Contrato interativo: `http://127.0.0.1:8765/docs`; JSON: `/openapi.json`. A docu
 | POST `/api/trofeus/sincronizar` | Atualiza obtidos/total dos jogos ligados às fontes vinculadas (`jogo_id` opcional); falhas relatadas por jogo, valores nunca zerados |
 | PUT `/api/conta/senha` | Senha atual, nova senha e confirmação |
 | PUT `/api/conta/avatar` | Vincular imagem de avatar ou remover vínculo com `null` |
+| GET `/api/admin/usuarios`, PATCH/DELETE `/api/admin/usuarios/{id}`, PUT `.../senha`, POST `/api/admin/codigo-recuperacao` | Só o administrador, só neste computador: aprovar, permissões, bloquear, senha, recusar pendente, código de recuperação |
 | GET `/api/resumo` | Contagens do perfil, jogos por situação, plataformas, minutos e troféus |
 | GET `/api/sugestao` | "O que jogar agora?": sorteia entre quero jogar e pausado (`tempo` = qualquer, curto, medio, longo; `exceto` evita repetir) |
 | GET/POST `/api/jogos` | Listagem paginada/cadastro |

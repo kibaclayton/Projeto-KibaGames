@@ -10,7 +10,12 @@ export interface NetworkAccess {
 export interface Profile { id: number; nome: string; avatar_id: string | null }
 export interface Session { token: string; perfil: Profile; expira_em_segundos: number; aparelho_token?: string | null; aparelho_id?: number | null }
 export interface RememberedDeviceInfo { id: number; nome: string; criado: string; ultimo_uso: string; expira: string }
-export interface Summary { total: number; em_andamento: number; concluidos: number; favoritos: number; colecoes: number; situacoes: Record<string, number>; plataformas: string[]; minutos: number; trofeus_obtidos: number; trofeus_total: number; platinados: number }
+export interface Summary { total: number; em_andamento: number; concluidos: number; favoritos: number; colecoes: number; situacoes: Record<string, number>; plataformas: string[]; minutos: number; trofeus_obtidos: number; trofeus_total: number; platinados: number; acesso: Access }
+export type GrantableKey = 'trofeus' | 'importar' | 'aparencia';
+export type PermissionKey = GrantableKey | 'celular' | 'dados';
+export interface Access { papel: 'admin' | 'usuario'; permissoes: Record<PermissionKey, boolean> }
+export type AccountState = 'ativo' | 'pendente' | 'bloqueado';
+export interface AdminUser { id: number; nome: string; email: string; avatar_id: string | null; papel: 'admin' | 'usuario'; situacao: AccountState; criado: string; jogos: number; permissoes: Record<PermissionKey, boolean> }
 export type SuggestionTime = 'qualquer' | 'curto' | 'medio' | 'longo';
 export interface Suggestion { jogo: Game | null; candidatos: number; com_tempo: number }
 export interface Health { status: string; versao: string; banco: string; schema: number; build?: string; instalado?: boolean }
@@ -122,10 +127,17 @@ export class NexusApi {
 
   health(signal?: AbortSignal) { return this.json<Health>('/saude', { signal }); }
   profiles(signal?: AbortSignal) { return this.json<Profile[]>('/perfis', { signal }); }
-  createProfile(nome: string, senha: string, signal?: AbortSignal) { return this.json<Profile>('/perfis', { method: 'POST', body: JSON.stringify({ nome, senha }), signal }); }
+  createProfile(nome: string, senha: string, signal?: AbortSignal, email = '') { return this.json<Profile & { situacao: AccountState }>('/perfis', { method: 'POST', body: JSON.stringify({ nome, senha, email }), signal }); }
+  /** Entrada digitando e-mail ou nome: usada pela rede, onde a lista de perfis não aparece. */
+  loginAs(identificador: string, senha: string, signal?: AbortSignal, lembrar = false, aparelho = '') { return this.json<Session>('/sessao', { method: 'POST', body: JSON.stringify({ identificador, senha, lembrar, aparelho }), signal }); }
+  adminUsers(signal?: AbortSignal) { return this.json<{ itens: AdminUser[]; tem_codigo: boolean }>('/admin/usuarios', { signal }); }
+  adminUpdate(id: number, change: { situacao?: 'ativo' | 'bloqueado'; permissoes?: Partial<Record<GrantableKey, boolean>>; email?: string }) { return this.json<AdminUser>(`/admin/usuarios/${id}`, { method: 'PATCH', body: JSON.stringify(change) }); }
+  adminPassword(id: number, nova_senha: string, confirmar_senha: string) { return this.json<void>(`/admin/usuarios/${id}/senha`, { method: 'PUT', body: JSON.stringify({ nova_senha, confirmar_senha }) }); }
+  adminRefuse(id: number) { return this.json<void>(`/admin/usuarios/${id}`, { method: 'DELETE' }); }
+  adminRecoveryCode(senha_atual: string) { return this.json<{ codigo: string }>('/admin/codigo-recuperacao', { method: 'POST', body: JSON.stringify({ senha_atual }) }); }
   login(perfil_id: number, senha: string, signal?: AbortSignal, lembrar = false, aparelho = '') { return this.json<Session>('/sessao', { method: 'POST', body: JSON.stringify({ perfil_id, senha, lembrar, aparelho }), signal }); }
   /** "Esqueci a senha": aceito só a partir deste computador; desconecta sessões e aparelhos lembrados do perfil. */
-  resetPassword(perfil_id: number, nova_senha: string, confirmar_senha: string, signal?: AbortSignal) { return this.json<void>(`/perfis/${perfil_id}/redefinir-senha`, { method: 'PUT', body: JSON.stringify({ nova_senha, confirmar_senha }), signal }); }
+  resetPassword(perfil_id: number, nova_senha: string, confirmar_senha: string, signal?: AbortSignal, codigo = '') { return this.json<void>(`/perfis/${perfil_id}/redefinir-senha`, { method: 'PUT', body: JSON.stringify({ nova_senha, confirmar_senha, codigo }), signal }); }
   deviceLogin(token: string, signal?: AbortSignal) { return this.json<Session>('/sessao/aparelho', { method: 'POST', body: JSON.stringify({ token }), signal }); }
   devices(signal?: AbortSignal) { return this.json<RememberedDeviceInfo[]>('/conta/aparelhos', { signal }); }
   forgetDevice(id: number) { return this.json<void>(`/conta/aparelhos/${id}`, { method: 'DELETE' }); }

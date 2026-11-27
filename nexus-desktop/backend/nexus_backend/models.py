@@ -12,6 +12,7 @@ class Model(BaseModel):
 class ProfileCreate(Model):
     nome: str = Field(min_length=1, max_length=60)
     senha: str = Field(min_length=8, max_length=256)
+    email: str = Field(default='', max_length=120)  # obrigatório para quem se cadastra depois do primeiro perfil
 
     @field_validator('nome')
     @classmethod
@@ -21,8 +22,21 @@ class ProfileCreate(Model):
         return value.strip()
 
 
+class AdminUpdate(Model):
+    """O que o administrador muda num perfil que não é o dele."""
+    situacao: Literal['ativo', 'bloqueado'] | None = None
+    permissoes: dict[Literal['trofeus', 'importar', 'aparencia'], bool] | None = None
+    email: str | None = Field(default=None, max_length=120)
+
+
+class AdminConfirm(Model):
+    senha_atual: str = Field(min_length=1, max_length=256)
+
+
 class Login(Model):
-    perfil_id: int = Field(gt=0)
+    # Pela escolha do perfil (neste computador) ou digitando e-mail ou nome (pela rede e, no futuro, de fora).
+    perfil_id: int | None = Field(default=None, gt=0)
+    identificador: str = Field(default='', max_length=120)
     senha: str = Field(min_length=1, max_length=256)
     lembrar: bool = False
     aparelho: str = Field(default='', max_length=80)
@@ -48,6 +62,7 @@ class PasswordReset(Model):
     """Esqueci a senha: só a senha nova, sem a atual; o endpoint restringe a origem a este computador."""
     nova_senha: str = Field(min_length=8, max_length=256)
     confirmar_senha: str = Field(min_length=8, max_length=256)
+    codigo: str = Field(default='', max_length=64)  # código de recuperação, exigido para o administrador quando existe
 
     @model_validator(mode='after')
     def confirm(self):

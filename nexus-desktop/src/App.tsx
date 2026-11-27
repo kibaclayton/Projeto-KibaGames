@@ -62,7 +62,10 @@ export function App() {
   const [libraryEpoch, setLibraryEpoch] = useState(0);
   const { theme } = useTheme();
   const visual = useVisualPreferences();
-  const { session, refreshSummary } = useBackend();
+  const { session, refreshSummary, summary } = useBackend();
+  // O que o administrador liberou para este perfil (o serviço aplica as mesmas regras).
+  const access = session ? summary?.acesso.permissoes : undefined;
+  const visiblePages = pages.filter(item => item.id !== 'trophies' || !session || access?.trofeus !== false);
   const profile = session?.perfil.id ?? 0;
   const changeFilters = useCallback((change: Partial<LibraryFilters>) => setFilters(current => ({ ...current, ...change })), []);
   const go = (next: Page) => { setPage(next); setOpenGame(null); void refreshSummary(); };
@@ -84,7 +87,7 @@ export function App() {
     <aside className="sidebar">
       <div className="sidebar-top"><Brand /></div>
       <div className="sidebar-content">
-        <nav aria-label="Navegação principal">{pages.map(({ id, label, icon: Icon }) => <button key={id} className={`nav-item ${page === id && openGame === null ? 'active' : ''}`} aria-current={page === id && openGame === null ? 'page' : undefined} onClick={() => go(id)}><Icon size={20} /><span>{label}</span></button>)}</nav>
+        <nav aria-label="Navegação principal">{visiblePages.map(({ id, label, icon: Icon }) => <button key={id} className={`nav-item ${page === id && openGame === null ? 'active' : ''}`} aria-current={page === id && openGame === null ? 'page' : undefined} onClick={() => go(id)}><Icon size={20} /><span>{label}</span></button>)}</nav>
         <div className="sidebar-bottom">
           <button className="profile-entry" onClick={() => session ? openSettings('perfil') : login()}>{session ? <AvatarImage profileId={session.perfil.id} avatarId={session.perfil.avatar_id} name={session.perfil.nome} /> : <span className="avatar"><UserRound size={20} /></span>}<span><strong>{session?.perfil.nome ?? 'Entrar no perfil'}</strong><small>{session ? 'Ver meu perfil' : 'Quem vai jogar?'}</small></span></button>
         </div>
@@ -92,14 +95,14 @@ export function App() {
     </aside>
     <div className="workspace">
       <header className="topbar"><h1 className="topbar-title">{title}</h1><div className="header-actions">
-        <Button variant="ghost" aria-label={theme === 'dark' ? 'Ativar tema claro' : 'Ativar tema escuro'} onClick={toggleTheme}>{theme === 'dark' ? <Sun size={19} /> : <Moon size={19} />}</Button>
+        {session && access?.aparencia && <Button variant="ghost" aria-label={theme === 'dark' ? 'Ativar tema claro' : 'Ativar tema escuro'} onClick={toggleTheme}>{theme === 'dark' ? <Sun size={19} /> : <Moon size={19} />}</Button>}
         {session && <Button variant="primary" className="add-button" onClick={() => setAdding(true)}><Plus size={18} /> <span>Adicionar jogo</span></Button>}
       </div></header>
       <main id="content" tabIndex={-1}>
         {openGame !== null && session ? <GamePage key={`${profile}:${openGame}:${libraryEpoch}`} gameId={openGame} onBack={() => setOpenGame(null)} />
           : page === 'home' ? <HomeView key={`${profile}:${libraryEpoch}`} onOpenGame={setOpenGame} onShelf={shelf => { setFilters({ ...initialFilters(), shelf }); go('games'); }} onAdd={() => setAdding(true)} onImport={() => openSettings('importar')} onLogin={login} />
           : page === 'games' ? <LibraryView key={`${profile}:${libraryEpoch}`} filters={filters} onFilters={changeFilters} onOpenGame={setOpenGame} onAdd={() => setAdding(true)} onLogin={login} />
-          : page === 'trophies' ? <TrophyHub key={`${profile}:${libraryEpoch}`} onLogin={login} onOpenSettings={() => openSettings('importar')} />
+          : page === 'trophies' && access?.trofeus !== false ? <TrophyHub key={`${profile}:${libraryEpoch}`} onLogin={login} onOpenSettings={() => openSettings('importar')} />
           : <SettingsView tab={settingsTab} onTab={setSettingsTab} visual={{ preferences: visual.preferences, onChange: visual.update, perProfile: visual.perProfile, saveError: visual.saveError }} onLibraryChanged={() => void refreshSummary()} />}
       </main>
     </div>

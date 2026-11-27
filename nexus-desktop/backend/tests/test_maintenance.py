@@ -8,6 +8,8 @@ from fastapi.testclient import TestClient
 from nexus_backend.api import create_app
 
 
+from tests.accounts_helper import approve, new_account
+
 def image_bytes(color):
     stream = io.BytesIO()
     Image.new('RGB', (300, 400), color).save(stream, 'PNG')
@@ -15,7 +17,8 @@ def image_bytes(color):
 
 
 def profile(client, name='Clayton'):
-    created = client.post('/api/perfis', json={'nome': name, 'senha': 'senha-teste-123'})
+    created = client.post('/api/perfis', json=new_account(name))
+    approve(client)
     session = client.post('/api/sessao', json={'perfil_id': created.json()['id'], 'senha': 'senha-teste-123'})
     return {'Authorization': 'Bearer ' + session.json()['token']}
 
@@ -129,8 +132,9 @@ def test_leftover_folders_from_an_interrupted_restore_are_cleaned_on_the_next_li
 
 
 def test_maintenance_is_refused_from_the_network(tmp_path):
-    with TestClient(create_app(tmp_path), client=('192.168.1.9', 1)) as remote:
-        headers = profile(remote)
+    app = create_app(tmp_path)
+    with TestClient(app, client=('127.0.0.1', 1)) as local, TestClient(app, client=('192.168.1.9', 1)) as remote:
+        headers = profile(local)  # o primeiro perfil só nasce no computador
         for method, path in (('GET', '/api/manutencao/backups'), ('POST', '/api/manutencao/backups'), ('GET', '/api/manutencao/integridade'), ('GET', '/api/manutencao/orfas'), ('POST', '/api/manutencao/orfas/limpar')):
             assert remote.request(method, path, headers=headers).status_code == 403, path
         assert remote.get('/api/manutencao/backups').status_code == 401

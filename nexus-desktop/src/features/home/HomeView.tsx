@@ -51,7 +51,7 @@ export function HomeView({ onOpenGame, onShelf, onAdd, onImport, onLogin }: { on
     catch (cause) { setError(cause instanceof Error ? cause.message : 'Não foi possível sortear um jogo.'); }
     finally { setDrawing(false); }
   }
-  if (summary && summary.total === 0) return <Panel className="empty-state"><div className="empty-icon"><Gamepad2 size={30} /></div><h2>Comece a sua biblioteca</h2><p>Adicione um jogo pelo nome (a capa e a ficha vêm sozinhas) ou traga os jogos da sua conta Steam.</p><div className="control-row"><Button variant="primary" onClick={onAdd}><Plus size={16} /> Adicionar jogo</Button><Button onClick={onImport}><Download size={16} /> Importar da Steam</Button></div></Panel>;
+  if (summary && summary.total === 0) return <Panel className="empty-state"><div className="empty-icon"><Gamepad2 size={30} /></div><h2>Comece a sua biblioteca</h2><p>Adicione um jogo pelo nome (a capa e a ficha vêm sozinhas) ou traga os jogos da sua conta Steam.</p><div className="control-row"><Button variant="primary" onClick={onAdd}><Plus size={16} /> Adicionar jogo</Button>{summary.acesso.permissoes.importar && <Button onClick={onImport}><Download size={16} /> Importar da Steam</Button>}</div></Panel>;
 
   return <div className="home-view">
     {error && <p role="alert" className="form-error">{error} <Button onClick={() => setAttempt(n => n + 1)}>Tentar novamente</Button></p>}
