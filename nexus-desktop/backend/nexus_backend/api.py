@@ -13,7 +13,7 @@ import zipfile
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
@@ -21,9 +21,9 @@ from starlette.concurrency import run_in_threadpool
 from .covers import DETAILS_CACHE_SECONDS, SEARCH_CACHE_SECONDS, SOURCES, Cache, Throttle, download_cover, fetch_preview, game_details, search_covers
 from .database import Database, data_directory, normalize
 from .images import MAX_BYTES, download_image, store_image
-from . import accounts, avatars, igdb, maintenance, trophies
+from . import accounts, avatars, igdb, maintenance, steam_login, trophies
 from .models import (AdminConfirm, AdminUpdate, AvatarSlot, CandidateRef, CollectionInput, Crop, DeviceToken, EntryChange, GameInput, ImageRef, Login, NetworkInput, OrderInput, PasswordChange, PasswordReset,
-                     PreferencesInput, ProfileCreate, RemoteImage, TrophyImportInput, TrophySource, TrophySourceInput, TrophySyncInput)
+                     PreferencesInput, ProfileCreate, RemoteImage, SteamKeyInput, TrophyImportInput, TrophySource, TrophySourceInput, TrophySyncInput)
 from .network import NetworkAccess
 from .security import Sessions, check_password, device_login, encode_password, forget_device, forget_devices, list_devices, remember_device
 from .service import SHELF_SQL, SHELVES, SUMMARY_COLUMNS, find_duplicate, game_result, owned, reorder_games, save_collection, save_game, validate_image
@@ -107,6 +107,7 @@ def create_app(directory: Path | None = None):
     trophy_view_throttle = Throttle(limit=60, window=300)  # visualizador de conquistas por jogo
     complete_throttle = Throttle(limit=3, window=600)  # capas em lote pela Steam: dezenas de pedidos por execução
     achievements_cache = Cache(60 * 60)  # esquema e raridade global por jogo (nunca o estado do jogador)
+    steam_logins = steam_login.PendingLogins()
     app.state.db = db
     app.state.sessions = sessions
     app.state.network = network
@@ -937,7 +938,72 @@ def create_app(directory: Path | None = None):
 
     @app.get('/api/trofeus/fontes')
     def trophy_sources(request: Request, user_id: User):
-        return {'fontes': trophies.all_status(db.directory, user_id), 'local': from_this_computer(request)}
+        return {'fontes': trophies.all_status(db.directory, user_id), 'local': from_this_computer(request),
+                'chave_compartilhada': trophies.load_shared_key(db.directory) is not None}
+
+    # Chave única da Steam: só o administrador, neste computador, grava ou apaga. Ela nunca volta ao navegador.
+
+    @app.get('/api/admin/steam-chave')
+    def shared_key_status(admin_id: Admin):
+        return {'configurada': trophies.load_shared_key(db.directory) is not None}
+
+    @app.put('/api/admin/steam-chave')
+    def shared_key_save(model: SteamKeyInput, admin_id: Admin):
+        trophy_allow(admin_id)
+        try:
+            api_key = trophies.validate_key(model.api_key)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        warning = ''
+        try:
+            trophies.check_shared_key(api_key)
+        except trophies.SourceError as exc:
+            if exc.codigo == 'credenciais':
+                raise HTTPException(422, 'A Steam recusou a chave Web API. Confira se copiou a chave inteira de steamcommunity.com/dev/apikey.') from exc
+            warning = str(exc)
+        trophies.save_shared_key(db.directory, api_key, admin_id)
+        return {'configurada': True, 'aviso': warning}
+
+    @app.delete('/api/admin/steam-chave', status_code=204)
+    def shared_key_remove(admin_id: Admin):
+        trophies.remove_shared_key(db.directory)
+
+    @app.post('/api/trofeus/steam/entrar')
+    def steam_sign_in(request: Request, response: Response, user_id: User):
+        """Começa o "Entrar pela Steam" no endereço que a pessoa está usando (computador, rede de casa ou Tailscale)."""
+        if not trophies.load_shared_key(db.directory):
+            raise HTTPException(409, 'O administrador ainda não guardou a chave da Steam para todos.')
+        trophy_allow(user_id)
+        state, cookie = steam_logins.start(user_id)
+        scheme = request.url.scheme
+        base = f'{scheme}://{request.headers["host"]}'  # o Host já foi conferido por LocalRequests
+        response.set_cookie(steam_login.COOKIE, cookie, max_age=steam_login.LIFETIME, path='/api/steam', httponly=True, samesite='lax', secure=scheme == 'https')
+        return {'url': steam_login.login_url(steam_login.return_address(base, state), base)}
+
+    @app.get('/api/steam/retorno')
+    def steam_return(request: Request, estado: str = ''):
+        """Volta da página da Steam. Sem sessão (é uma navegação): quem vale é o `estado` somado ao cookie do navegador."""
+        def finish(result: str):
+            reply = RedirectResponse(f'/?steam={result}', status_code=303)
+            reply.delete_cookie(steam_login.COOKIE, path='/api/steam')
+            return reply
+
+        user_id = steam_logins.take(estado, request.cookies.get(steam_login.COOKIE, ''))
+        if user_id is None:
+            return RedirectResponse('/?steam=expirado', status_code=303)
+        if request.query_params.get('openid.mode') == 'cancel':
+            return finish('cancelado')
+        with db.connection() as conn:
+            row = conn.execute('SELECT papel,situacao,permissoes FROM usuarios WHERE id=?', (user_id,)).fetchone()
+        if row is None or row['situacao'] != 'ativo' or not accounts.permissions(row)['importar'] or not trophies.load_shared_key(db.directory):
+            return finish('falhou')
+        base = f'{request.url.scheme}://{request.headers.get("host", "")}'
+        try:
+            steamid = steam_login.verify(request.query_params.multi_items(), steam_login.return_address(base, estado))
+        except trophies.SourceError as exc:
+            return finish('indisponivel' if exc.codigo == 'indisponivel' else 'falhou')
+        trophies.save_steam_link(db.directory, user_id, steamid)
+        return finish('ligada')
 
     @app.put('/api/trofeus/fontes/{fonte}')
     def trophy_link(fonte: TrophySource, model: TrophySourceInput, request: Request, user_id: User):
@@ -961,7 +1027,8 @@ def create_app(directory: Path | None = None):
 
     @app.delete('/api/trofeus/fontes/{fonte}', status_code=204)
     def trophy_unlink(fonte: TrophySource, request: Request, user_id: User):
-        if not from_this_computer(request):
+        # Um vínculo sem chave (feito pelo "Entrar pela Steam") pode ser desfeito de onde foi feito, inclusive do celular.
+        if not from_this_computer(request) and not trophies.is_keyless_link(db.directory, fonte, user_id):
             raise HTTPException(403, 'Fontes de troféus só podem ser desvinculadas neste computador.')
         trophies.remove_config(db.directory, fonte, user_id)
 

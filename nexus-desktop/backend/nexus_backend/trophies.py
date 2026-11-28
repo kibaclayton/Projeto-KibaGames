@@ -14,6 +14,9 @@ bibliotecas não oficiais usam a sessão da conta, podem violar os termos de uso
 As credenciais ficam em `steam-perfil-{id}.json` / `retroachievements-perfil-{id}.json` na pasta de dados do Nexus (uma por perfil): gravadas só a partir deste
 computador, nunca devolvidas ao navegador, nunca em logs e fora do Git. Sem o arquivo, a fonte fica desligada e a
 biblioteca segue com troféus manuais.
+
+Na Steam o administrador pode guardar uma chave única (`steam-chave.json`). Aí o `steam-perfil-{id}.json` tem só o
+SteamID, confirmado pelo "Entrar pela Steam" (`steam_login.py`), que pode ser feito também pelo celular.
 """
 from datetime import datetime, timezone
 import http.client
@@ -64,22 +67,95 @@ def config_path(data_dir: Path, source: str, user_id: int) -> Path:
     return Path(data_dir) / FILES[source].replace('.json', f'-perfil-{int(user_id)}.json')
 
 
-def load_config(data_dir: Path, source: str, user_id: int) -> dict | None:
-    if source not in FILES:
-        return None
-    path = config_path(data_dir, source, user_id)
+def _read_file(path: Path) -> dict | None:
     if not path.is_file():
         return None
     try:
         data = json.loads(path.read_text(encoding='utf-8-sig'))
     except (ValueError, OSError):
         return None
-    if not isinstance(data, dict):
+    return data if isinstance(data, dict) else None
+
+
+def _matches(source: str, key: str, value) -> bool:
+    return isinstance(value, str) and bool(RULES[source][key].fullmatch(value))
+
+
+def _shared_link(source: str, data: dict | None) -> str:
+    """SteamID de um vínculo sem chave própria, confirmado pela Steam (usa a chave do administrador); senão vazio."""
+    if source != 'steam' or not data or 'api_key' in data or data.get('confirmada') is not True:
+        return ''
+    return data['identificacao'] if _matches(source, 'identificacao', data.get('identificacao')) else ''
+
+
+def load_config(data_dir: Path, source: str, user_id: int) -> dict | None:
+    """Chave e identificação prontas para consultar a fonte. Chave própria do perfil; na Steam, sem ela, a compartilhada."""
+    if source not in FILES:
         return None
+    data = _read_file(config_path(data_dir, source, user_id))
+    if data is None:
+        return None
+    steamid = _shared_link(source, data)
+    if steamid:
+        key = load_shared_key(data_dir)
+        return {'api_key': key, 'identificacao': steamid} if key else None
     values = {key: data.get(key, '') for key in ('api_key', 'identificacao')}
-    if not all(isinstance(value, str) and RULES[source][key].fullmatch(value) for key, value in values.items()):
+    if not all(_matches(source, key, value) for key, value in values.items()):
         return None
     return values
+
+
+# --- Chave única da Steam -------------------------------------------------------------------------------------------
+# O administrador guarda uma chave; os outros perfis só ligam o próprio SteamID, confirmado pelo "Entrar pela Steam".
+
+SHARED_FILE = 'steam-chave.json'
+KEY_CHECK_STEAMID = '76561197960435530'  # conta pública usada nos exemplos da Valve, só para testar a chave
+
+
+def load_shared_key(data_dir: Path) -> str | None:
+    data = _read_file(Path(data_dir) / SHARED_FILE)
+    return data['api_key'] if data and _matches('steam', 'api_key', data.get('api_key')) else None
+
+
+def validate_key(api_key: str) -> str:
+    api_key = api_key.strip()
+    if not RULES['steam']['api_key'].fullmatch(api_key):
+        raise ValueError(FORMAT_HINTS['steam'][0])
+    return api_key
+
+
+def check_shared_key(api_key: str, fetch=None) -> None:
+    """Uma consulta pequena: a Steam responde 401/403 quando a chave não vale."""
+    _json('https://api.steampowered.com/ISteamUser/GetPlayerSummaries/v2/?' + urlencode({'key': api_key, 'steamids': KEY_CHECK_STEAMID, 'format': 'json'}), STEAM_API_HOSTS, fetch)
+
+
+def save_shared_key(data_dir: Path, api_key: str, admin_id: int) -> None:
+    own = load_config(data_dir, 'steam', admin_id)
+    (Path(data_dir) / SHARED_FILE).write_text(json.dumps({'api_key': api_key}), encoding='utf-8')
+    # O administrador passa a usar esta chave, em vez de manter uma segunda cópia (talvez já trocada) no perfil.
+    if own and uses_own_key(data_dir, 'steam', admin_id):
+        save_steam_link(data_dir, admin_id, own['identificacao'])
+    log.info('Chave da Steam para todos os perfis guardada neste computador.')
+
+
+def remove_shared_key(data_dir: Path) -> None:
+    (Path(data_dir) / SHARED_FILE).unlink(missing_ok=True)
+    log.info('Chave da Steam para todos os perfis apagada deste computador.')
+
+
+def save_steam_link(data_dir: Path, user_id: int, steamid: str) -> None:
+    config_path(data_dir, 'steam', user_id).write_text(json.dumps({'identificacao': steamid, 'confirmada': True}), encoding='utf-8')
+    log.info('Steam do perfil %s ligada pela chave compartilhada (SteamID64 %s).', user_id, steamid)
+
+
+def is_keyless_link(data_dir: Path, source: str, user_id: int) -> bool:
+    """Vínculo que só guarda o SteamID confirmado: não há segredo no perfil."""
+    return bool(_shared_link(source, _read_file(config_path(data_dir, source, user_id))))
+
+
+def uses_own_key(data_dir: Path, source: str, user_id: int) -> bool:
+    data = _read_file(config_path(data_dir, source, user_id))
+    return data is not None and 'api_key' in data
 
 
 def validate(source: str, api_key: str, identificacao: str) -> dict:
@@ -110,8 +186,10 @@ def remove_config(data_dir: Path, source: str, user_id: int) -> bool:
 
 def status(data_dir: Path, source: str, user_id: int) -> dict:
     config = load_config(data_dir, source, user_id)
+    waiting = '' if config else _shared_link(source, _read_file(config_path(data_dir, source, user_id)))
     return {'fonte': source, 'rotulo': LABELS[source], 'configurada': config is not None,
-            'identificacao': config['identificacao'] if config else '', 'arquivo': str(config_path(data_dir, source, user_id))}
+            'identificacao': config['identificacao'] if config else waiting, 'arquivo': str(config_path(data_dir, source, user_id)),
+            'chave_propria': config is not None and uses_own_key(data_dir, source, user_id), 'aguardando_chave': bool(waiting)}
 
 
 def all_status(data_dir: Path, user_id: int) -> dict:

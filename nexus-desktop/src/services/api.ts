@@ -1,3 +1,5 @@
+import { timeoutFor, timeoutMessage } from './requestTimeout';
+
 // Vite dev/preview talk to the separate service on 8765; the packaged app and phones on the LAN use the page's own origin.
 const devPreview = ['1420', '4173'].includes(window.location.port);
 export const API_BASE = devPreview ? 'http://127.0.0.1:8765/api' : `${window.location.origin}/api`;
@@ -62,8 +64,8 @@ export type CoverSource = 'steam' | 'wikipedia' | 'igdb';
 export type ExternalSource = CoverSource | 'retroachievements';
 export const SOURCE_NAMES: Record<ExternalSource, string> = { steam: 'Steam', wikipedia: 'Wikipedia', igdb: 'IGDB', retroachievements: 'RetroAchievements' };
 export type TrophySource = 'steam' | 'retroachievements';
-export interface TrophySourceStatus { fonte: TrophySource; rotulo: string; configurada: boolean; identificacao: string; arquivo: string }
-export interface TrophySources { fontes: Record<TrophySource, TrophySourceStatus>; local: boolean }
+export interface TrophySourceStatus { fonte: TrophySource; rotulo: string; configurada: boolean; identificacao: string; arquivo: string; chave_propria: boolean; aguardando_chave: boolean }
+export interface TrophySources { fontes: Record<TrophySource, TrophySourceStatus>; local: boolean; chave_compartilhada: boolean }
 /** Jogo da conta vinculada, listado pela própria fonte; `na_biblioteca` aponta o jogo deste perfil já ligado ao mesmo id. */
 export interface TrophyGameItem {
   fonte: TrophySource; id: string; titulo: string; imagem: string | null; previa: string | null; origem: string; plataforma: string;
@@ -106,12 +108,12 @@ export class NexusApi {
     if (this.token) headers.set('Authorization', `Bearer ${this.token}`);
     if (typeof options.body === 'string') headers.set('Content-Type', 'application/json');
     let result: Response;
-    const timeout = AbortSignal.timeout(30000);
+    const timeout = AbortSignal.timeout(timeoutFor(path));
     const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
     try { result = await fetch(API_BASE + path, { ...options, headers, signal }); }
     catch (error) {
       if (options.signal?.aborted) throw error;
-      throw new ApiError('O serviço local não respondeu. Verifique se o Nexus está aberto e tente novamente.', 0);
+      throw new ApiError(timeoutMessage(path), 0);
     }
     if (!result.ok) {
       const data = await result.json().catch(() => ({}));
@@ -137,6 +139,10 @@ export class NexusApi {
   adminUpdate(id: number, change: { situacao?: 'ativo' | 'bloqueado'; permissoes?: Partial<Record<GrantableKey, boolean>>; email?: string }) { return this.json<AdminUser>(`/admin/usuarios/${id}`, { method: 'PATCH', body: JSON.stringify(change) }); }
   adminPassword(id: number, nova_senha: string, confirmar_senha: string) { return this.json<void>(`/admin/usuarios/${id}/senha`, { method: 'PUT', body: JSON.stringify({ nova_senha, confirmar_senha }) }); }
   adminRefuse(id: number) { return this.json<void>(`/admin/usuarios/${id}`, { method: 'DELETE' }); }
+  sharedSteamKey(signal?: AbortSignal) { return this.json<{ configurada: boolean }>('/admin/steam-chave', { signal }); }
+  saveSharedSteamKey(api_key: string) { return this.json<{ configurada: boolean; aviso: string }>('/admin/steam-chave', { method: 'PUT', body: JSON.stringify({ api_key }) }); }
+  removeSharedSteamKey() { return this.json<void>('/admin/steam-chave', { method: 'DELETE' }); }
+  startSteamLogin() { return this.json<{ url: string }>('/trofeus/steam/entrar', { method: 'POST' }); }
   adminRecoveryCode(senha_atual: string) { return this.json<{ codigo: string }>('/admin/codigo-recuperacao', { method: 'POST', body: JSON.stringify({ senha_atual }) }); }
   login(perfil_id: number, senha: string, signal?: AbortSignal, lembrar = false, aparelho = '') { return this.json<Session>('/sessao', { method: 'POST', body: JSON.stringify({ perfil_id, senha, lembrar, aparelho }), signal }); }
   /** "Esqueci a senha": aceito só a partir deste computador; desconecta sessões e aparelhos lembrados do perfil. */

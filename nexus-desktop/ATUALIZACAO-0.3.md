@@ -324,6 +324,32 @@ Pedido do usuário: no celular a tela não mostrava onde digitar o usuário, ele
 - **Testes:** back-end **155** (21 novos em `test_restore_safety.py`: falha em cada etapa, banco aberto de verdade, arquivo ocupado por um instante, WAL ocupado, programa encerrado no meio, falha também ao desfazer, registro ilegível, listagem simultânea, backup de segurança, importação), front-end 36, TypeScript estrito. Antes da correção, 20 dos 21 falhavam. O arranque real (`desktop.py --self-test`) foi conferido sobre bibliotecas descartáveis pela metade e com registro ilegível. Não houve revisão por outra pessoa ou agente.
 - **Arquivos:** `backend/nexus_backend/maintenance.py`, `api.py`, `runtime.py`, `backend/desktop.py`, `backend/tests/test_restore_safety.py`, `test_maintenance.py`. Cópia anterior em `work/antes-restauracao-segura/` (sem `desktop.py`, onde só entraram dois imports e uma chamada).
 
+## Chave única da Steam e "Entrar pela Steam" (27/11/2026)
+
+**Instalado em 27/11/2026 com OK do usuário (release `20261127-211946`) e enviado ao GitHub no mesmo dia, também com OK.**
+
+- **Instalação:** backup da biblioteca em `%LOCALAPPDATA%\NexusWolfs.antes-da-chave-steam-20261127-212050` (930 arquivos idênticos por SHA-256, integridade ok, esquema 8, 2 usuários, 201 jogos; fora do OneDrive porque inclui chaves). O instalador não alterou o banco. Na versão instalada, do próprio PC: serviço ok com o build novo, retorno da Steam sem pedido leva a "expirado", rotas novas recusam quem não entrou (401), lista de perfis vazia com cabeçalho de repasse, portas 48765 e 8443 escutando. A chave de todos **não** foi guardada por mim. Scripts em `work/instalacao-chave-steam/`. Para voltar atrás: `release\NexusWolfs-Setup-0.3.0-20261127-203835.exe`.
+
+- **O que muda:** o administrador guarda uma chave Web API em *Ajustes → Importar e troféus* (só neste computador). Cada pessoa toca em **Entrar pela Steam** no próprio perfil, entra na página oficial da Steam e o Nexus recebe só o SteamID64. Vale também pelo celular. Chaves próprias já vinculadas continuam funcionando; ao guardar a chave de todos, o perfil do administrador passa a usá-la.
+- **Arquivos de dados:** `steam-chave.json` (a chave; nunca volta ao navegador, não entra no backup do Nexus e está bloqueado na publicação) e `steam-perfil-N.json` com `{"identificacao", "confirmada": true}` para quem entrou pela Steam. Sem a marca `confirmada`, a chave compartilhada não é usada.
+- **Proteções do retorno (`steam_login.py`):** estado de uso único com prazo de 10 minutos; cookie `HttpOnly`, `SameSite=Lax` (e `Secure` em HTTPS), para ninguém ligar a conta de outra pessoa mandando o link de entrada; conferência dos campos assinados; confirmação da própria Steam (`check_authentication`). Perfil bloqueado ou sem a permissão de importar não conclui.
+- **Pelo celular:** quem entrou pela Steam também pode desvincular de lá. Chave própria continua só podendo ser gravada ou apagada neste computador.
+- **Condição:** perfil e "Detalhes do jogo" públicos na Steam. Os termos da Valve limitam a chave a 100 mil consultas por dia.
+- **Limite conhecido:** o Nexus guarda a entrada na memória da página; ao voltar da Steam, quem não marcou "Lembrar neste aparelho" precisa entrar de novo no Nexus. O vínculo já fica feito.
+- **Testes:** back-end **170** (15 novos em `test_steam_login.py`), front **39** (3 novos em `steamReturn.test.mjs`), TypeScript estrito e build. Conferido com a Steam de verdade: uma resposta inventada foi recusada pela confirmação, e a página oficial de login abriu com o endereço local do Nexus. Na tela, com a biblioteca de teste e uma chave falsa depois apagada, em desktop e em 375 px. **Não foi feito um login completo com uma conta Steam real, nem pelo celular, nem na janela do aplicativo instalado.**
+
+## "O serviço local não respondeu" ao sincronizar (27/11/2026)
+
+**Instalado em 27/11/2026 com OK do usuário (release `20261127-214951`) e enviado ao GitHub no mesmo dia, também com OK. Antes do envio o usuário informou que o teste dele deu certo.**
+
+- **Instalação:** backup em `%LOCALAPPDATA%\NexusWolfs.antes-da-espera-da-sincronizacao-20261127-215054` (1025 arquivos idênticos por SHA-256, integridade ok, esquema 8, 2 usuários, 201 jogos). O instalador não alterou o banco; na versão instalada o serviço responde com o build novo, a tela traz a correção e as portas 48765 e 8443 escutam. Scripts em `work/instalacao-tempo-sync/`. Para voltar atrás: `release\NexusWolfs-Setup-0.3.0-20261127-211946.exe`.
+
+- **Sintoma:** no celular, *Sincronizar agora* terminava em "O serviço local não respondeu".
+- **Causa confirmada:** a tela desistia de qualquer pedido em 30 s (`api.ts`). A sincronização da Steam consulta um jogo por vez, e o perfil tinha 185 jogos ligados. Na biblioteca real, a tentativa das 21:44 (horário local) gravou a consulta de 96 jogos: o serviço terminou depois que a tela já tinha desistido.
+- **Correção:** `requestTimeout.ts` dá 10 minutos à sincronização, à importação da conta e às capas em lote; o resto continua em 30 s. A mensagem desses trabalhos longos não diz mais que o Nexus está fechado, e a tela avisa que a sincronização leva alguns minutos.
+- **Limite conhecido:** a consulta continua sendo uma por jogo e sem barra de progresso; o navegador do celular pode desistir antes dos 10 minutos se a tela apagar. A duração real não foi medida.
+- **Testes:** front **43** (novos em `requestTimeout.test.mjs` e `api.test.mjs`), TypeScript estrito. Back-end sem mudança. Não foi conferido no celular.
+
 ## Migração real: pendência externa (resolvida em 24/10/2026; histórico)
 
 O importador foi implementado e testado com bases isoladas, mas **os dados pessoais ainda não foram importados**. Este ambiente recebeu `PermissionError / WinError 5` ao ler `%LOCALAPPDATA%/NexusPlay/conexao.dat`. Nenhuma tentativa alterou o MySQL original.

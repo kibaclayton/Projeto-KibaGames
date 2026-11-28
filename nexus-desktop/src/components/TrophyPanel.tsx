@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Download, ExternalLink, Link2, RefreshCw, Trophy, Unlink } from 'lucide-react';
 import { ON_THIS_COMPUTER, type TrophyGameItem, type TrophySource, type TrophySourceStatus, type TrophySources, type TrophySyncResult } from '../services/api';
 import { useBackend } from '../services/BackendProvider';
@@ -32,9 +32,19 @@ function Thumb({ url, name }: { url: string | null; name: string }) {
   return objectUrl ? <img src={objectUrl} alt="" /> : <span className="trophy-thumb" aria-label={name} />;
 }
 
-function SourceBlock({ status, local, onChanged, onLibraryChanged }: { status: TrophySourceStatus; local: boolean; onChanged: () => void; onLibraryChanged: () => void }) {
+function SourceBlock({ status, local, shared, onChanged, onLibraryChanged }: { status: TrophySourceStatus; local: boolean; shared: boolean; onChanged: () => void; onLibraryChanged: () => void }) {
   const { api, refreshSummary } = useBackend();
   const help = HELP[status.fonte];
+  const steam = status.fonte === 'steam';
+  // Com a chave do administrador guardada, o caminho da Steam é entrar na própria conta; a chave própria vira opção.
+  const steamSignIn = steam && shared && !status.configurada;
+  const keyless = steam && !status.chave_propria && (status.configurada || status.aguardando_chave);
+
+  async function enterThroughSteam() {
+    setBusy(true); setError(''); setNote('');
+    try { window.location.assign((await api.startSteamLogin()).url); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : 'Não foi possível abrir a entrada pela Steam.'); setBusy(false); }
+  }
   const [key, setKey] = useState('');
   const [identification, setIdentification] = useState('');
   const [busy, setBusy] = useState(false);
@@ -80,7 +90,7 @@ function SourceBlock({ status, local, onChanged, onLibraryChanged }: { status: T
   }
   async function unlink() {
     setBusy(true); setError('');
-    try { await api.unlinkTrophySource(status.fonte); setConfirmUnlink(false); setItems(null); setNote(`${status.rotulo} desvinculada. A chave foi apagada deste computador.`); onChanged(); }
+    try { await api.unlinkTrophySource(status.fonte); setConfirmUnlink(false); setItems(null); setNote(keyless ? 'Conta Steam desvinculada deste perfil.' : `${status.rotulo} desvinculada. A chave foi apagada deste computador.`); onChanged(); }
     catch (cause) { setError(cause instanceof Error ? cause.message : 'Não foi possível desvincular.'); }
     finally { setBusy(false); }
   }
@@ -109,24 +119,29 @@ function SourceBlock({ status, local, onChanged, onLibraryChanged }: { status: T
     <h4><Trophy size={15} /> {status.rotulo} <span className={`service-status ${status.configurada ? 'online' : ''}`}>{status.configurada ? `Vinculada · ${status.identificacao}` : 'Não vinculada'}</span></h4>
     {error && <p role="alert" className="form-error">{error}</p>}
     {note && <p role="status" className="muted trophy-result">{note}</p>}
-    {!status.configurada && !local && <p className="muted">Vincule esta fonte no computador onde está a biblioteca; pelo celular ou pela rede a chave não é aceita.</p>}
-    {!status.configurada && local && <form onSubmit={link} className="trophy-form">
+    {status.aguardando_chave && <p className="muted">A sua conta Steam {status.identificacao} está ligada. Falta o administrador guardar a chave da Steam.</p>}
+    {steamSignIn && <div className="trophy-signin">
+      <div className="trophy-actions"><Button variant="primary" disabled={busy} onClick={() => void enterThroughSteam()}><Link2 size={16} /> {busy ? 'Abrindo a Steam…' : 'Entrar pela Steam'}</Button></div>
+      <p className="muted trophy-help">Você entra na página da própria Steam, e o Nexus recebe só o número da sua conta, nunca a senha. Na volta pode ser preciso entrar de novo no Nexus. Na Steam, deixe o perfil e os "Detalhes do jogo" públicos.</p>
+    </div>}
+    {!status.configurada && !local && !steamSignIn && !status.aguardando_chave && <p className="muted">{steam ? 'Peça ao administrador para guardar a chave da Steam para todos. Depois disso você entra pela Steam daqui mesmo.' : 'Vincule esta fonte no computador onde está a biblioteca; pelo celular ou pela rede a chave não é aceita.'}</p>}
+    {!status.configurada && local && <OwnKey optional={steamSignIn}><form onSubmit={link} className="trophy-form">
       <div><label htmlFor={`trophy-key-${status.fonte}`} className="field-label">Chave de API</label><input id={`trophy-key-${status.fonte}`} className="input" type="password" autoComplete="off" value={key} onChange={e => setKey(e.target.value)} required minLength={8} maxLength={80} /></div>
       <div><label htmlFor={`trophy-id-${status.fonte}`} className="field-label">{help.identification}</label><input id={`trophy-id-${status.fonte}`} className="input" value={identification} onChange={e => setIdentification(e.target.value)} placeholder={help.placeholder} required minLength={2} maxLength={40} /></div>
       <Button type="submit" variant="primary" disabled={busy || !key || !identification}><Link2 size={16} /> {busy ? 'Conferindo…' : 'Vincular'}</Button>
-      <p className="muted trophy-help">{help.keyHelp} <a href={help.keyUrl} target="_blank" rel="noreferrer noopener">Abrir página da chave <ExternalLink size={12} /></a>. {help.idHelp} A chave vale só para este perfil e fica no arquivo <code>{status.arquivo}</code>; cada perfil vincula a própria conta.</p>
-    </form>}
+      <p className="muted trophy-help">{help.keyHelp} <a href={help.keyUrl} target="_blank" rel="noreferrer noopener">Abrir página da chave <ExternalLink size={12} /></a>. {help.idHelp} A chave vale só para este perfil e fica no arquivo <code>{status.arquivo}</code>.</p>
+    </form></OwnKey>}
+    {status.aguardando_chave && !confirmUnlink && <div className="trophy-actions"><Button variant="ghost" disabled={busy} onClick={() => setConfirmUnlink(true)}><Unlink size={16} /> Desvincular</Button></div>}
     {status.configurada && <>
       <div className="trophy-actions">
         <label htmlFor={`trophy-mode-${status.fonte}`} className="muted">Listar</label>
         <select id={`trophy-mode-${status.fonte}`} className="input trophy-mode" value={mode} disabled={busy} onChange={e => { const next = e.target.value as 'recentes' | 'possuidos' | 'todos'; setMode(next); void load(next); }}><option value="recentes">jogados recentemente</option><option value="possuidos">{status.fonte === 'steam' ? 'todos com tempo de jogo' : 'todos com progresso'}</option>{status.fonte === 'steam' && <option value="todos">todos da conta (inclusive nunca abertos)</option>}</select>
         <Button disabled={busy} onClick={() => void load()}><Download size={16} /> {items ? 'Atualizar lista' : 'Escolher jogos para importar'}</Button>
         <Button variant="primary" disabled={busy || Boolean(importAll)} onClick={() => setConfirmAll(true)}><Download size={16} /> Importar todos os jogos da conta</Button>
-        {local && !confirmUnlink && <Button variant="ghost" disabled={busy} onClick={() => setConfirmUnlink(true)}><Unlink size={16} /> Desvincular</Button>}
+        {(local || keyless) && !confirmUnlink && <Button variant="ghost" disabled={busy} onClick={() => setConfirmUnlink(true)}><Unlink size={16} /> Desvincular</Button>}
       </div>
       {confirmAll && <div className="confirm-box" role="alertdialog" aria-labelledby={`all-title-${status.fonte}`}><p id={`all-title-${status.fonte}`}>Importar todos os jogos da conta {status.rotulo}{status.fonte === 'steam' ? ' (inclusive os nunca abertos)' : ''}? Cada jogo entra com capa, ficha, tempo de jogo e conquistas; os que já estão na biblioteca são pulados. Isso é feito em lotes de 25 e pode levar alguns minutos numa conta grande; deixe esta janela aberta.</p><Button variant="primary" disabled={busy} onClick={() => void importEverything()}>Importar todos</Button><Button onClick={() => setConfirmAll(false)}>Agora não</Button></div>}
       {importAll && <p role="status" className="muted trophy-result">Importando {importAll.done} de {importAll.total} jogos… {importAll.imported} entraram até agora.</p>}
-      {confirmUnlink && <div className="confirm-box" role="alert"><p>Desvincular {status.rotulo}? A chave é apagada deste computador; os jogos e troféus já importados continuam na biblioteca.</p><Button disabled={busy} onClick={() => void unlink()}>Desvincular</Button><Button onClick={() => setConfirmUnlink(false)}>Manter</Button></div>}
       {items && items.length === 0 && <p className="muted">A fonte não listou jogos para esta conta neste modo.</p>}
       {items && items.length > 0 && <>
         <ul className="trophy-list" aria-label={`Jogos da conta ${status.rotulo}`}>{items.map(item => <li key={item.id}><label className={item.na_biblioteca ? 'is-linked' : ''}>
@@ -141,7 +156,13 @@ function SourceBlock({ status, local, onChanged, onLibraryChanged }: { status: T
         <p className="muted">A importação traz ficha, capa, tempo de jogo e conquistas da sua conta. Progresso, notas, datas e calendário ficam vazios para você preencher; jogos já ligados ao mesmo id nunca são sobrescritos.</p>
       </>}
     </>}
+    {confirmUnlink && <div className="confirm-box" role="alert"><p>Desvincular {status.rotulo}? {keyless ? 'O Nexus esquece a sua conta Steam' : 'A chave é apagada deste computador'}; os jogos e troféus já importados continuam na biblioteca.</p><Button disabled={busy} onClick={() => void unlink()}>Desvincular</Button><Button onClick={() => setConfirmUnlink(false)}>Manter</Button></div>}
   </div>;
+}
+
+/** Quando dá para entrar pela Steam, o formulário de chave própria fica recolhido. */
+function OwnKey({ optional, children }: { optional: boolean; children: ReactNode }) {
+  return optional ? <details className="trophy-own-key"><summary>Usar uma chave própria</summary>{children}</details> : <>{children}</>;
 }
 
 /** Troféus por fontes oficiais com chave pessoal (Steam Web API e RetroAchievements). PSN, Xbox, Nintendo e Epic ficam de fora por não terem API oficial. */
@@ -173,12 +194,13 @@ export function TrophyPanel({ onLibraryChanged }: { onLibraryChanged: () => void
 
   return <section className="trophy-panel" aria-labelledby="trophy-title">
     <div className="section-heading"><h3 id="trophy-title"><Trophy size={17} /> Troféus e conquistas</h3><span className={`service-status ${anyLinked ? 'online' : ''}`}>{!status ? 'Consultando…' : anyLinked ? 'Fonte vinculada' : 'Manual'}</span></div>
-    <p className="muted">Sincronize obtidos e total pela sua própria conta, só por APIs oficiais com chave pessoal: Steam (PC) e RetroAchievements (emulação). Cada perfil vincula a própria conta; fica desligado até você vincular, e a chave nunca sai deste computador nem vai para o navegador.</p>
+    <p className="muted">Sincronize obtidos e total pela sua própria conta, só por APIs oficiais: Steam (PC) e RetroAchievements (emulação). Cada perfil vincula a própria conta, e fica desligado até você vincular. Nenhuma chave guardada volta para o navegador.</p>
     {error && <p role="alert" className="form-error">{error}</p>}
-    {status && (Object.keys(status.fontes) as TrophySource[]).map(source => <SourceBlock key={source} status={status.fontes[source]} local={local} onChanged={() => setRefresh(n => n + 1)} onLibraryChanged={onLibraryChanged} />)}
+    {status && (Object.keys(status.fontes) as TrophySource[]).map(source => <SourceBlock key={source} status={status.fontes[source]} local={local} shared={status.chave_compartilhada}onChanged={() => setRefresh(n => n + 1)} onLibraryChanged={onLibraryChanged} />)}
     {anyLinked && <div className="trophy-source">
       <h4><RefreshCw size={15} /> Sincronizar troféus</h4>
       <p className="muted">Atualiza obtidos e total de todos os jogos ligados às fontes vinculadas. Jogos sem conquistas, perfil privado ou fonte fora do ar são relatados e mantêm os valores atuais.</p>
+      {syncing && <p role="status" className="muted">Cada jogo é consultado um de cada vez. Com muitos jogos leva alguns minutos: deixe esta tela aberta.</p>}
       <div className="trophy-actions"><Button variant="primary" disabled={syncing} onClick={() => void syncNow()}><RefreshCw size={16} /> {syncing ? 'Sincronizando…' : 'Sincronizar agora'}</Button></div>
       {syncError && <p role="alert" className="form-error">{syncError}</p>}
       {sync && <div role="status" className="trophy-result">

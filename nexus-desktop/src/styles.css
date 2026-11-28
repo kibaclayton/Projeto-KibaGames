@@ -488,6 +488,8 @@ input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer;
 .trophy-form { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); align-items: end; }
 .trophy-form .field-label { margin-top: 4px; }
 .trophy-form .trophy-help { grid-column: 1 / -1; }
+.trophy-own-key { margin-top: 12px; }
+.trophy-own-key summary { cursor: pointer; padding: 6px 0; }
 .trophy-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
 .trophy-mode { width: auto; padding: 8px 10px; }
 .trophy-list { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 8px; max-height: 380px; overflow: auto; }

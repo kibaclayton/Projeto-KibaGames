@@ -12,6 +12,7 @@ import { TrophyHub } from './features/library/TrophyHub';
 import { SettingsView, type SettingsTab } from './features/settings/SettingsView';
 import { useBackend } from './services/BackendProvider';
 import type { Preferences } from './services/api';
+import { steamReturn } from './services/steamReturn';
 import { devicePreferences, useTheme } from './theme/ThemeProvider';
 
 const pages = [
@@ -52,11 +53,15 @@ function useVisualPreferences() {
  * por cima de qualquer um deles. No celular o menu vira uma barra no rodapé.
  */
 export function App() {
-  const [page, setPage] = useState<Page>('home');
+  // Volta da página da Steam: abre direto em Importar e troféus e diz o que aconteceu.
+  const [steamNotice, setSteamNotice] = useState(() => steamReturn(window.location.search));
+  const [page, setPage] = useState<Page>(steamNotice ? 'settings' : 'home');
   const [openGame, setOpenGame] = useState<number | null>(null);
   const [adding, setAdding] = useState(false);
   const [loginOpen, setLoginOpen] = useState(false);
-  const [settingsTab, setSettingsTab] = useState<SettingsTab>('perfil');
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>(steamNotice ? 'importar' : 'perfil');
+  // O aviso é de uma vez só: sai do endereço para não reaparecer ao recarregar.
+  useEffect(() => { if (new URLSearchParams(window.location.search).has('steam')) window.history.replaceState(null, '', window.location.pathname); }, []);
   const [filters, setFilters] = useState<LibraryFilters>(initialFilters);
   // Importações, adições e sincronizações recarregam as telas ao mudar esta chave.
   const [libraryEpoch, setLibraryEpoch] = useState(0);
@@ -99,6 +104,7 @@ export function App() {
         {session && <Button variant="primary" className="add-button" onClick={() => setAdding(true)}><Plus size={18} /> <span>Adicionar jogo</span></Button>}
       </div></header>
       <main id="content" tabIndex={-1}>
+        {steamNotice && <div className="confirm-box" role={steamNotice.ok ? 'status' : 'alert'}><p>{steamNotice.message}{steamNotice.ok && !session && ' Entre no Nexus de novo para continuar.'}</p><Button onClick={() => setSteamNotice(null)}>Entendi</Button></div>}
         {openGame !== null && session ? <GamePage key={`${profile}:${openGame}:${libraryEpoch}`} gameId={openGame} onBack={() => setOpenGame(null)} />
           : page === 'home' ? <HomeView key={`${profile}:${libraryEpoch}`} onOpenGame={setOpenGame} onShelf={shelf => { setFilters({ ...initialFilters(), shelf }); go('games'); }} onAdd={() => setAdding(true)} onImport={() => openSettings('importar')} onLogin={login} />
           : page === 'games' ? <LibraryView key={`${profile}:${libraryEpoch}`} filters={filters} onFilters={changeFilters} onOpenGame={setOpenGame} onAdd={() => setAdding(true)} onLogin={login} />

@@ -262,6 +262,11 @@ class TrophySourceInput(Model):
     identificacao: str = Field(min_length=2, max_length=40)
 
 
+class SteamKeyInput(Model):
+    """Chave única da Steam, guardada pelo administrador para todos os perfis."""
+    api_key: str = Field(min_length=8, max_length=80)
+
+
 class TrophyImportInput(Model):
     """Jogos da conta vinculada escolhidos para entrar na biblioteca; só identificadores que a própria fonte listou."""
     ids: list[str] = Field(min_length=1, max_length=50)

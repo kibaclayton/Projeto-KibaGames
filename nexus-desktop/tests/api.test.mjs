@@ -3,10 +3,34 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import ts from 'typescript';
 
-test('library query omits absent collection but preserves false and pagination', async () => {
-  globalThis.window = { location: { hostname: '127.0.0.1', port: '1420', origin: 'http://127.0.0.1:1420' } };
+/** `api.ts` compilado para ser carregado sozinho; o módulo vizinho que ele importa vira um endereço completo. */
+async function compiledClient() {
   const source = await readFile(new URL('../src/services/api.ts', import.meta.url), 'utf8');
   const js = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 } }).outputText;
+  return js.replace("'./requestTimeout'", JSON.stringify(new URL('../src/services/requestTimeout.ts', import.meta.url).href));
+}
+
+test('syncing, importing and fetching covers wait for minutes; everything else for 30 seconds', async () => {
+  globalThis.window = { location: { hostname: '127.0.0.1', port: '1420', origin: 'http://127.0.0.1:1420' } };
+  const js = await compiledClient();
+  const { NexusApi } = await import(`data:text/javascript;base64,${Buffer.from(js + '\n// limits').toString('base64')}`);
+  const originalFetch = globalThis.fetch, originalTimeout = AbortSignal.timeout;
+  const limits = [];
+  AbortSignal.timeout = milliseconds => { limits.push(milliseconds); return originalTimeout.call(AbortSignal, milliseconds); };
+  globalThis.fetch = async () => Response.json({});
+  try {
+    const api = new NexusApi('token');
+    await api.syncTrophies();
+    await api.importTrophyGames('steam', ['620']);
+    await api.completeCovers();
+    await api.health();
+    assert.deepEqual(limits, [600_000, 600_000, 600_000, 30_000]);
+  } finally { globalThis.fetch = originalFetch; AbortSignal.timeout = originalTimeout; delete globalThis.window; }
+});
+
+test('library query omits absent collection but preserves false and pagination', async () => {
+  globalThis.window = { location: { hostname: '127.0.0.1', port: '1420', origin: 'http://127.0.0.1:1420' } };
+  const js = await compiledClient();
   const { NexusApi } = await import(`data:text/javascript;base64,${Buffer.from(js).toString('base64')}`);
   const originalFetch = globalThis.fetch;
   let url;
@@ -21,8 +45,7 @@ test('library query omits absent collection but preserves false and pagination',
 });
 
 test('phones on the LAN call the page origin while Vite dev keeps the separate service', async () => {
-  const source = await readFile(new URL('../src/services/api.ts', import.meta.url), 'utf8');
-  const js = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 } }).outputText;
+  const js = await compiledClient();
   const load = async (location, tag) => {
     globalThis.window = { location };
     try { return await import(`data:text/javascript;base64,${Buffer.from(js + `\n// ${tag}`).toString('base64')}`); }
@@ -46,8 +69,7 @@ test('phones on the LAN call the page origin while Vite dev keeps the separate s
 
 test('the own e-mail and entry name are read and saved on the account routes', async () => {
   globalThis.window = { location: { hostname: '127.0.0.1', port: '1420', origin: 'http://127.0.0.1:1420' } };
-  const source = await readFile(new URL('../src/services/api.ts', import.meta.url), 'utf8');
-  const js = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 } }).outputText;
+  const js = await compiledClient();
   const { NexusApi } = await import(`data:text/javascript;base64,${Buffer.from(js + '\n// account').toString('base64')}`);
   const originalFetch = globalThis.fetch;
   const calls = [];

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Download, HardDrive, Images, Palette, RotateCcw, Smartphone, UserRound, Users } from 'lucide-react';
 import { AdminPanel } from './AdminPanel';
+import { SteamKeyCard } from './SteamKeyCard';
 import { AccountPanel } from '../../components/AccountPanel';
 import { BackendPanel } from '../../components/BackendPanel';
 import { EntryPanel } from '../../components/EntryPanel';
@@ -28,6 +29,8 @@ export interface VisualProps { preferences: Preferences; onChange: (next: Prefer
 /** Ajustes: tudo que antes ficava num único pop-up, agora separado por assunto, um de cada vez. */
 export function SettingsView({ tab, onTab, visual, onLibraryChanged }: { tab: SettingsTab; onTab: (tab: SettingsTab) => void; visual: VisualProps; onLibraryChanged: () => void }) {
   const { session, summary } = useBackend();
+  // Guardar ou apagar a chave da Steam muda o que o painel de troféus oferece: ele é recarregado.
+  const [keyEpoch, setKeyEpoch] = useState(0);
   // Sem login só existe o Perfil (escolher ou cadastrar). Com login, cada aba depende do que o administrador liberou;
   // o serviço aplica as mesmas regras em todas as rotas, então esconder aqui é só a parte visível.
   const access = session ? summary?.acesso : undefined;
@@ -46,7 +49,9 @@ export function SettingsView({ tab, onTab, visual, onLibraryChanged }: { tab: Se
     <div className="settings-body" role={tabs.length > 1 ? 'tabpanel' : undefined}>
       {current === 'perfil' && <><BackendPanel /><EntryPanel /><AccountPanel /></>}
       {current === 'pessoas' && <AdminPanel />}
-      {current === 'importar' && <><TrophyPanel onLibraryChanged={onLibraryChanged} /><BulkCovers onLibraryChanged={onLibraryChanged} /></>}
+      {current === 'importar' && <>
+        {access?.papel === 'admin' && ON_THIS_COMPUTER && <SteamKeyCard onChanged={() => setKeyEpoch(n => n + 1)} />}
+        <TrophyPanel key={keyEpoch} onLibraryChanged={onLibraryChanged} /><BulkCovers onLibraryChanged={onLibraryChanged} /></>}
       {current === 'visual' && <Personalize {...visual} />}
       {current === 'celular' && (ON_THIS_COMPUTER ? <NetworkPanel /> : <Panel><p>O acesso pelo celular é ligado e desligado só no computador onde o Nexus está instalado.</p></Panel>)}
       {current === 'dados' && <><MaintenancePanel /><UpdatePanel /></>}
