@@ -3,9 +3,10 @@ import { STEAM_PRIVACY_URL, summarizeSync } from '../services/syncSummary';
 
 /** Resultado de "Sincronizar agora", usado na página Troféus e nos Ajustes. */
 export function SyncResult({ result, emptyText }: { result: TrophySyncResult; emptyText: string }) {
-  const { headline, blocked, others, changed } = summarizeSync(result, emptyText);
+  const { headline, blocked, others, changed, levelsNote } = summarizeSync(result, emptyText);
   return <div className="trophy-result">
     <p role="status">{headline}</p>
+    {levelsNote && <p role="status" className="muted">{levelsNote}</p>}
     {blocked.map(group => <div key={group.message} className="confirm-box" role="alert">
       <p>{group.message}</p>
       <p className="muted">{group.count === 1 ? '1 jogo ficou' : `${group.count} jogos ficaram`} sem atualização por esse motivo.</p>

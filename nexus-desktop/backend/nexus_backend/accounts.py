@@ -86,6 +86,9 @@ def required_permission(method: str, path: str) -> str | None:
         return 'aparencia'
     if path == '/api/capas/completar':
         return 'importar'
+    # Níveis: ver o ranking e a foto dele e digitar os próprios totais fazem parte de "troféus", não de "importar".
+    if path in ('/api/trofeus/psn', '/api/trofeus/ranking') or path.startswith('/api/trofeus/ranking/'):
+        return 'trofeus'
     if path == '/api/trofeus/resumo' or path.startswith('/api/trofeus/jogo/'):
         return 'trofeus'
     if path.startswith('/api/trofeus'):

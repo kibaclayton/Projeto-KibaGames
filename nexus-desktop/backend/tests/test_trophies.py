@@ -18,6 +18,7 @@ ACHIEVEMENTS = {'playerstats': {'success': True, 'achievements': [{'apiname': 'a
 APPDETAILS = {'1091500': {'success': True, 'data': {'name': 'Cyberpunk 2077', 'genres': [{'description': 'RPG'}], 'release_date': {'date': '10 dez. 2020'},
                                                    'developers': ['CD PROJEKT RED'], 'publishers': ['CD PROJEKT RED'], 'platforms': {'windows': True}, 'short_description': 'Night City.',
                                                    'achievements': {'total': 3}}}}
+GLOBAL_SYNC = {'achievementpercentages': {'achievements': [{'name': 'a', 'percent': 50}, {'name': 'c', 'percent': 8}]}}
 RETRO_RECENT = [{'GameID': 11240, 'Title': 'Super Mario World', 'ConsoleName': 'SNES/Super Famicom', 'ImageIcon': '/Images/012345.png', 'ImageBoxArt': '/Images/099999.jpg',
                  'LastPlayed': '2026-10-20 21:00:00', 'NumPossibleAchievements': 50, 'NumAchieved': 12, 'NumAchievedHardcore': 10},
                 {'GameID': 'abc', 'Title': 'ruim'}, {'GameID': 2, 'Title': 'Sem imagem', 'ConsoleName': 'Mega Drive', 'ImageIcon': '/Images/000001.png', 'NumPossibleAchievements': 0}]
@@ -111,6 +112,7 @@ def test_retroachievements_lists_progress_and_details():
 
 def test_api_links_imports_and_syncs_only_from_this_computer(tmp_path, monkeypatch):
     responses = {'https://api.steampowered.com/IPlayerService/GetRecentlyPlayedGames': RECENT, 'https://api.steampowered.com/ISteamUserStats/GetPlayerAchievements': ACHIEVEMENTS,
+                 'https://api.steampowered.com/IPlayerService/GetOwnedGames': OWNED, 'https://api.steampowered.com/ISteamUserStats/GetGlobalAchievementPercentagesForApp': GLOBAL_SYNC,
                  'https://store.steampowered.com/api/appdetails': APPDETAILS, 'https://retroachievements.org/API/API_GetUserRecentlyPlayedGames.php': RETRO_RECENT,
                  'https://retroachievements.org/API/API_GetUserProgress.php': RETRO_PROGRESS, 'https://retroachievements.org/API/API_GetGame.php': RETRO_GAME}
     fetch = transport(responses)

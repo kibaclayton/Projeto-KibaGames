@@ -1,3 +1,4 @@
+import type { Guide, StoredGuide } from '../features/guide/model';
 import { timeoutFor, timeoutMessage } from './requestTimeout';
 
 // Vite dev/preview talk to the separate service on 8765; the packaged app and phones on the LAN use the page's own origin.
@@ -84,7 +85,16 @@ export interface TrophyOverviewItem { id: number; nome: string; plataforma: stri
 export interface TrophyOverview { itens: TrophyOverviewItem[]; fontes_vinculadas: TrophySource[]; totais: { jogos: number; com_trofeus: number; platinados: number; obtidos: number; total: number; ligados: number } }
 export interface TrophySyncResult {
   atualizados: { id: number; nome: string; antes: { obtidos: number; total: number }; obtidos: number; total: number; mudou: boolean }[];
-  ignorados: { id: number; nome: string; motivo: string; codigo: string }[]; consultado_em: string; total: number;
+  ignorados: { id: number; nome: string; motivo: string; codigo: string }[]; consultado_em: string; total: number; sem_classificacao?: number;
+}
+/** Níveis de troféu: PlayStation (totais digitados) e Steam (classificada pela raridade), nunca somadas. */
+export type TrophySide = 'psn' | 'steam';
+export interface TrophyCounts { platina: number; ouro: number; prata: number; bronze: number }
+export interface LevelCard extends TrophyCounts { nivel: number; faixa: string; no_nivel: number; proximo: number; pontos: number; total: number }
+export interface RankingRow extends LevelCard { posicao: number; id: number; nome: string; tem_avatar: boolean; eu: boolean; atualizado: string; completude?: number; minutos?: number }
+export interface TrophyRanking {
+  lado: TrophySide; meu: LevelCard; itens: RankingRow[]; meus_totais: (TrophyCounts & { atualizado: string }) | null;
+  steam: { vinculada: boolean; pode_sincronizar: boolean; pendentes: number } | null;
 }
 /** Resultado resumido da busca: `fonte + id` é a identidade estável usada para pedir a ficha completa ao serviço. */
 export interface CoverCandidate { fonte: CoverSource; id: string; titulo: string; imagem: string; previa: string; origem: string; ano: number | null; plataformas: string[] }
@@ -98,6 +108,8 @@ export interface ExternalDetails {
 export interface DuplicateRef { id: number; nome: string; plataforma: string }
 export interface ApplyResult { detalhes: ExternalDetails; imagem: ImageResult | null; fundo: ImageResult | null; erro_capa: string; duplicado_em: DuplicateRef | null }
 
+export interface VideoInfo { titulo: string; canal: string; capa: string | null }
+export interface VideoResult extends VideoInfo { tipo: 'video' | 'playlist'; id: string }
 export class ApiError extends Error {
   constructor(message: string, public status: number) { super(message); }
 }
@@ -223,7 +235,18 @@ export class NexusApi {
   /** Capas em lote pela Steam para os jogos sem capa e sem fonte; só nomes idênticos recebem capa (até 40 por chamada). */
   completeCovers() { return this.json<CoverCompletion>('/capas/completar', { method: 'POST' }); }
   trophyOverview(signal?: AbortSignal) { return this.json<TrophyOverview>('/trofeus/resumo', { signal }); }
+  videoKeyStatus() { return this.json<{ configurada: boolean }>('/videos/chave'); }
+  searchVideos(jogo_id: number, texto: string) { return this.json<{ itens: VideoResult[] }>('/videos/buscar', { method: 'POST', body: JSON.stringify({ jogo_id, texto }) }); }
+  videoInfo(tipo: 'video' | 'playlist', id: string, signal?: AbortSignal) { return this.json<VideoInfo>(`/videos/info?${new URLSearchParams({ tipo, id })}`, { signal }); }
+  youtubeKey(signal?: AbortSignal) { return this.json<{ configurada: boolean }>('/admin/youtube-chave', { signal }); }
+  saveYoutubeKey(api_key: string) { return this.json<{ configurada: boolean; aviso: string }>('/admin/youtube-chave', { method: 'PUT', body: JSON.stringify({ api_key }) }); }
+  removeYoutubeKey() { return this.json<void>('/admin/youtube-chave', { method: 'DELETE' }); }
+  guide(id: number) { return this.json<StoredGuide>(`/jogos/${id}/guia`); }
+  saveGuide(id: number, versao: number, guia: Guide) { return this.json<StoredGuide>(`/jogos/${id}/guia`, { method: 'PUT', body: JSON.stringify({ versao, guia }) }); }
   gameAchievements(id: number, signal?: AbortSignal) { return this.json<GameAchievements>(`/trofeus/jogo/${id}`, { signal }); }
+  trophyRanking(lado: TrophySide, signal?: AbortSignal) { return this.json<TrophyRanking>(`/trofeus/ranking?lado=${lado}`, { signal }); }
+  savePsnTotals(totals: TrophyCounts) { return this.json<LevelCard>('/trofeus/psn', { method: 'PUT', body: JSON.stringify(totals) }); }
+  async rankingAvatar(id: number, signal?: AbortSignal) { return (await this.response(`/trofeus/ranking/${id}/avatar`, { signal })).blob(); }
   syncTrophies(jogo_id: number | null = null) { return this.json<TrophySyncResult>('/trofeus/sincronizar', { method: 'POST', body: JSON.stringify(jogo_id ? { jogo_id } : {}) }); }
   avatar(imagem_id: string | null) { return this.json<{ avatar_id: string | null }>('/conta/avatar', { method: 'PUT', body: JSON.stringify({ imagem_id }) }); }
   account(signal?: AbortSignal) { return this.json<OwnAccount>('/conta', { signal }); }

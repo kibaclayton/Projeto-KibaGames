@@ -26,7 +26,7 @@ import re
 from pathlib import Path
 from urllib.parse import urlencode
 
-from . import covers
+from . import covers, levels, rankings
 from .images import fetch as http_fetch
 
 STEAM_API_HOSTS = {'api.steampowered.com'}
@@ -55,9 +55,10 @@ log = logging.getLogger('nexus.trofeus')
 
 class SourceError(ValueError):
     """Falha explicável de uma fonte. `codigo`: credenciais, privado, sem_conquistas ou indisponivel."""
-    def __init__(self, codigo: str, message: str, status: int = 0):
+    def __init__(self, codigo: str, message: str, status: int = 0, sem_conquistas_certo: bool = False):
         super().__init__(message)
         self.codigo, self.status = codigo, status
+        self.sem_conquistas_certo = sem_conquistas_certo  # a fonte afirmou que o jogo não tem conquistas
 
 
 # --- Credenciais locais ------------------------------------------------------------------------------------------------
@@ -115,6 +116,15 @@ KEY_CHECK_STEAMID = '76561197960435530'  # conta pública usada nos exemplos da 
 def load_shared_key(data_dir: Path) -> str | None:
     data = _read_file(Path(data_dir) / SHARED_FILE)
     return data['api_key'] if data and _matches('steam', 'api_key', data.get('api_key')) else None
+
+
+def linked_account(data_dir: Path, source: str, user_id: int) -> str:
+    """A conta ligada ao perfil, mesmo que falte a chave para consultá-la; vazio quando não há ligação."""
+    data = _read_file(config_path(data_dir, source, user_id))
+    if data is None:
+        return ''
+    value = _shared_link(source, data) or data.get('identificacao', '')
+    return value if _matches(source, 'identificacao', value) else ''
 
 
 def validate_key(api_key: str) -> str:
@@ -294,23 +304,67 @@ REFUSED_MESSAGE = ('A Steam não liberou as conquistas desta conta. Na privacida
                    'como Público, espere alguns minutos e sincronize de novo. Se nenhum perfil sincronizar, confira a chave da Steam.')
 
 
-def steam_achievements(config: dict, app_id: str, fetch=None) -> dict:
-    """Obtidas e total do jogo base para a conta vinculada; jogo sem conquistas e perfil privado viram erros explicáveis."""
+def steam_state(config: dict, app_id: str, fetch=None) -> dict:
+    """Obtidas, total e quais conquistas a conta vinculada tem; jogo sem conquistas e perfil privado viram erros explicáveis."""
     if not re.fullmatch(r'[0-9]{1,10}', app_id):
         raise SourceError('indisponivel', 'Identificador inválido para a Steam.')
     try:
         result = _json(_steam_url('ISteamUserStats/GetPlayerAchievements/v1', config, appid=app_id, l='portuguese'), STEAM_API_HOSTS, fetch)
     except SourceError as exc:
         if exc.status == 400:
-            raise SourceError('sem_conquistas', 'Este jogo não tem conquistas na Steam.', 400) from exc
+            raise SourceError('sem_conquistas', 'Este jogo não tem conquistas na Steam.', 400, sem_conquistas_certo=True) from exc
         if exc.status == 403:
             raise SourceError('privado', REFUSED_MESSAGE, 403) from exc
         raise
     stats = result.get('playerstats') if isinstance(result, dict) and isinstance(result.get('playerstats'), dict) else {}
     achievements = [entry for entry in (stats.get('achievements') if isinstance(stats.get('achievements'), list) else []) if isinstance(entry, dict)]
     if not stats.get('success') or not achievements:
-        raise SourceError('sem_conquistas', 'Este jogo não tem conquistas na Steam.')
-    return {'obtidos': sum(1 for entry in achievements if entry.get('achieved') == 1), 'total': len(achievements), 'escopo': 'jogo base'}
+        raise SourceError('sem_conquistas', 'Este jogo não tem conquistas na Steam.', sem_conquistas_certo=bool(stats.get('success')))
+    earned = [str(entry.get('apiname', '')) for entry in achievements if entry.get('achieved') == 1]
+    return {'obtidos': len(earned), 'total': len(achievements), 'escopo': 'jogo base', 'conquistadas': earned}
+
+
+def steam_achievements(config: dict, app_id: str, fetch=None) -> dict:
+    """Só obtidas e total do jogo base."""
+    return {key: value for key, value in steam_state(config, app_id, fetch).items() if key != 'conquistadas'}
+
+
+def steam_rarity(app_id: str, fetch=None, cache=None) -> dict | None:
+    """Porcentagem de jogadores que têm cada conquista (pública, sem chave). `None` quando não veio; uma falha nunca
+    entra no cache, para não valer por uma hora."""
+    key = f'steam-raridade-{app_id}'
+    if cache is not None and (hit := cache.get(key)) is not None:
+        return hit
+    try:
+        result = _json(f'https://api.steampowered.com/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/?gameid={app_id}', STEAM_API_HOSTS, fetch)
+    except SourceError:
+        return None
+    block = result.get('achievementpercentages') if isinstance(result, dict) and isinstance(result.get('achievementpercentages'), dict) else {}
+    rarity = {}
+    for row in block.get('achievements') if isinstance(block.get('achievements'), list) else []:
+        if isinstance(row, dict) and isinstance(row.get('name'), str):
+            try:
+                rarity[row['name']] = round(float(row.get('percent')), 1)
+            except (TypeError, ValueError):
+                continue
+    if not rarity:
+        return None
+    if cache is not None:
+        cache.set(key, rarity)
+    return rarity
+
+
+def steam_playtime(config: dict, fetch=None) -> dict[str, int] | None:
+    """Minutos jogados de todos os jogos da conta, num pedido só; `None` quando não veio."""
+    try:
+        result = _json(_steam_url('IPlayerService/GetOwnedGames/v1', config, include_played_free_games=1), STEAM_API_HOSTS, fetch)
+    except SourceError:
+        return None
+    response = result.get('response') if isinstance(result, dict) and isinstance(result.get('response'), dict) else {}
+    if not isinstance(response.get('games'), list):
+        return None
+    return {str(game['appid']): _int(game.get('playtime_forever'), 100000000) for game in response['games']
+            if isinstance(game, dict) and isinstance(game.get('appid'), int)}
 
 
 # --- RetroAchievements -------------------------------------------------------------------------------------------------
@@ -419,7 +473,7 @@ def progress(source: str, config: dict, ids: list[str], fetch=None) -> dict[str,
     results: dict[str, dict | SourceError] = {}
     for index, app_id in enumerate(ids):
         try:
-            results[app_id] = steam_achievements(config, app_id, fetch)
+            results[app_id] = steam_state(config, app_id, fetch)
         except SourceError as exc:
             results[app_id] = exc
             if exc.codigo in ('privado', 'credenciais', 'indisponivel'):
@@ -430,8 +484,32 @@ def progress(source: str, config: dict, ids: list[str], fetch=None) -> dict[str,
     return results
 
 
-def sync(conn, user_id: int, configs: dict[str, dict], game_id: int | None = None, fetch=None) -> dict:
-    """Atualiza obtidas/total dos jogos ligados a fontes vinculadas. Consulta tudo antes de gravar; nunca zera valores por falha."""
+def _steam_levels(config: dict, rows: list[dict], results: dict, fetch, cache) -> tuple[list[tuple], int]:
+    """Classificação de cada jogo que a Steam respondeu: (jogo, appid, tipos, total, minutos), e quantos ficaram sem
+    classificação nova porque a raridade não veio (a anterior, se houver, continua valendo)."""
+    verified, unclassified, by_app = [], 0, {}
+    for row in rows:
+        app_id = row['id_externo']
+        result = results.get(app_id)
+        if isinstance(result, dict):
+            if app_id not in by_app:
+                rarity = steam_rarity(app_id, fetch, cache) if result['conquistadas'] else {}
+                by_app[app_id] = None if rarity is None else (levels.classify(result['conquistadas'], rarity), result['total'])
+        elif getattr(result, 'sem_conquistas_certo', False):
+            by_app[app_id] = (levels.classify([], {}), 0)
+        else:
+            continue
+        if by_app[app_id] is None:
+            unclassified += 1
+        else:
+            verified.append((row['id'], app_id, *by_app[app_id]))
+    playtime = steam_playtime(config, fetch) if verified else None
+    return [(*entry, playtime.get(entry[1]) if playtime else None) for entry in verified], unclassified
+
+
+def sync(conn, user_id: int, configs: dict[str, dict], game_id: int | None = None, fetch=None, cache=None) -> dict:
+    """Atualiza obtidas/total dos jogos ligados a fontes vinculadas e classifica os da Steam por raridade. Consulta tudo
+    antes de gravar; nunca zera valores por falha."""
     query = "SELECT id,nome,fonte_externa,id_externo,trofeus_obtidos,trofeus_total FROM jogos WHERE usuario_id=? AND fonte_externa IN ('steam','retroachievements') AND id_externo<>''"
     params: list = [user_id]
     if game_id is not None:
@@ -440,6 +518,7 @@ def sync(conn, user_id: int, configs: dict[str, dict], game_id: int | None = Non
     rows = [dict(row) for row in conn.execute(query + ' ORDER BY posicao,id', params)]
     stamp = datetime.now(timezone.utc).isoformat(timespec='seconds')
     updated, skipped, writes = [], [], []
+    classified, unclassified = [], 0
     for source in SOURCES:
         mine = [row for row in rows if row['fonte_externa'] == source]
         if not mine:
@@ -449,6 +528,8 @@ def sync(conn, user_id: int, configs: dict[str, dict], game_id: int | None = Non
             skipped.extend({'id': row['id'], 'nome': row['nome'], 'motivo': f'{LABELS[source]} não está vinculada neste computador.', 'codigo': 'nao_vinculada'} for row in mine)
             continue
         results = progress(source, config, list(dict.fromkeys(row['id_externo'] for row in mine)), fetch)
+        if source == 'steam':
+            classified, unclassified = _steam_levels(config, mine, results, fetch, cache)
         for row in mine:
             result = results.get(row['id_externo'])
             if not isinstance(result, dict):
@@ -461,7 +542,9 @@ def sync(conn, user_id: int, configs: dict[str, dict], game_id: int | None = Non
     if writes:
         conn.executemany("UPDATE jogos SET trofeus_obtidos=?, trofeus_total=?, trofeus_fonte=?, trofeus_escopo=?, trofeus_consultado_em=?, "
                          "atualizado=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND usuario_id=?", writes)
-    return {'atualizados': updated, 'ignorados': skipped, 'consultado_em': stamp, 'total': len(rows)}
+    for game, app_id, counts, total, minutes in classified:
+        rankings.record_steam(conn, user_id, game, app_id, configs['steam']['identificacao'], counts, total, minutes, stamp)
+    return {'atualizados': updated, 'ignorados': skipped, 'consultado_em': stamp, 'total': len(rows), 'sem_classificacao': unclassified}
 
 
 # --- Lista de conquistas de um jogo (visualizador) ----------------------------------------------------------------------
@@ -503,14 +586,14 @@ def steam_achievement_list(config: dict, app_id: str, fetch=None, cache=None) ->
         player = _json(_steam_url('ISteamUserStats/GetPlayerAchievements/v1', config, appid=app_id, l='portuguese'), STEAM_API_HOSTS, fetch)
     except SourceError as exc:
         if exc.status == 400:
-            raise SourceError('sem_conquistas', 'Este jogo não tem conquistas na Steam.', 400) from exc
+            raise SourceError('sem_conquistas', 'Este jogo não tem conquistas na Steam.', 400, sem_conquistas_certo=True) from exc
         if exc.status == 403:
             raise SourceError('privado', REFUSED_MESSAGE, 403) from exc
         raise
     stats = player.get('playerstats') if isinstance(player, dict) and isinstance(player.get('playerstats'), dict) else {}
     entries = [entry for entry in (stats.get('achievements') if isinstance(stats.get('achievements'), list) else []) if isinstance(entry, dict) and isinstance(entry.get('apiname'), str)]
     if not stats.get('success') or not entries:
-        raise SourceError('sem_conquistas', 'Este jogo não tem conquistas na Steam.')
+        raise SourceError('sem_conquistas', 'Este jogo não tem conquistas na Steam.', sem_conquistas_certo=bool(stats.get('success')) and not stats.get('achievements'))
 
     def load_schema():
         result = _json(_steam_url('ISteamUserStats/GetSchemaForGame/v2', config, appid=app_id, l='portuguese'), STEAM_API_HOSTS, fetch)
@@ -519,23 +602,11 @@ def steam_achievement_list(config: dict, app_id: str, fetch=None, cache=None) ->
         rows = block.get('achievements') if isinstance(block.get('achievements'), list) else []
         return {row['name']: row for row in rows if isinstance(row, dict) and isinstance(row.get('name'), str)}
 
-    def load_rarity():
-        try:
-            result = _json(f'https://api.steampowered.com/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/?gameid={app_id}', STEAM_API_HOSTS, fetch)
-        except SourceError:
-            return {}
-        block = result.get('achievementpercentages') if isinstance(result, dict) and isinstance(result.get('achievementpercentages'), dict) else {}
-        rarity = {}
-        for row in block.get('achievements') if isinstance(block.get('achievements'), list) else []:
-            if isinstance(row, dict) and isinstance(row.get('name'), str):
-                try:
-                    rarity[row['name']] = round(float(row.get('percent')), 1)
-                except (TypeError, ValueError):
-                    continue
-        return rarity
-
     schema = _cached(cache, f'steam-esquema-{app_id}', load_schema)
-    rarity = _cached(cache, f'steam-raridade-{app_id}', load_rarity)
+    found = steam_rarity(app_id, fetch, cache)
+    rarity = found or {}
+    earned_names = [entry['apiname'] for entry in entries if entry.get('achieved') == 1]
+    counts = None if earned_names and found is None else levels.classify(earned_names, rarity)
     order = {name: index for index, name in enumerate(schema)}
     items = []
     for entry in sorted(entries, key=lambda e: order.get(e['apiname'], len(order))):
@@ -544,7 +615,8 @@ def steam_achievement_list(config: dict, app_id: str, fetch=None, cache=None) ->
         items.append(_achievement(entry['apiname'], covers._text(meta.get('displayName') or entry.get('name'), 150), covers._text(meta.get('description') or entry.get('description'), 500),
                                   earned, _stamp_from_epoch(entry.get('unlocktime')) if earned else None, _icon(meta.get('icon'), STEAM_ICON_HOSTS),
                                   _icon(meta.get('icongray'), STEAM_ICON_HOSTS), rarity.get(entry['apiname']), hidden=meta.get('hidden') == 1))
-    return {'itens': items, 'obtidos': sum(1 for item in items if item['obtida']), 'total': len(items), 'escopo': 'jogo base', 'titulo': covers._text(stats.get('gameName'), 150)}
+    return {'itens': items, 'obtidos': sum(1 for item in items if item['obtida']), 'total': len(items), 'escopo': 'jogo base', 'titulo': covers._text(stats.get('gameName'), 150),
+            'classificacao': counts}
 
 
 def retro_achievement_list(config: dict, game_id: str, fetch=None) -> dict:

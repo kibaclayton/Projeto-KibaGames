@@ -285,6 +285,14 @@ class TrophySyncInput(Model):
     jogo_id: int | None = Field(default=None, gt=0)
 
 
+class PsnTotals(Model):
+    """Os quatro totais que a pessoa copia do perfil da PlayStation; todos obrigatórios e inteiros."""
+    platina: int = Field(strict=True, ge=0, le=1000000)
+    ouro: int = Field(strict=True, ge=0, le=1000000)
+    prata: int = Field(strict=True, ge=0, le=1000000)
+    bronze: int = Field(strict=True, ge=0, le=1000000)
+
+
 class RemoteImage(Model):
     url: str = Field(min_length=8, max_length=2048)
     tipo: Literal['capa', 'avatar', 'colecao', 'fundo'] = 'capa'

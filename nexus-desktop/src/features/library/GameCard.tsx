@@ -1,5 +1,5 @@
 import { useState, type DragEvent } from 'react';
-import { ArrowDown, ArrowUp, FolderInput, MoreHorizontal, Star, Trophy, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, BookOpen, FolderInput, MoreHorizontal, Star, Trophy, X } from 'lucide-react';
 import type { Collection, Game } from '../../services/api';
 import { CoverImage } from './CoverImage';
 import { trophies } from './model';
@@ -13,6 +13,8 @@ export interface CardMenu {
   onMove?: (direction: -1 | 1) => void;
   /** Abre o visualizador de conquistas; só oferecido para jogos ligados à Steam ou ao RetroAchievements. */
   onTrophies?: () => void;
+  /** Abre a página do jogo já na aba Guia. */
+  onGuide?: () => void;
   first?: boolean;
   last?: boolean;
 }
@@ -51,7 +53,8 @@ export function GameCard({ game, onOpen, onFavorite, pending = false, list = fal
           <select className="input" aria-label={`Coleção de ${game.nome}`} value={game.colecao_id ?? ''} onChange={event => { menu.onMoveToCollection(event.target.value ? Number(event.target.value) : null); setOpen(false); }}>
             <option value="">Sem coleção</option>{menu.collections.map(collection => <option key={collection.id} value={collection.id}>{collection.nome}</option>)}
           </select></label>
-        {menu.onTrophies && (game.fonte_externa === 'steam' || game.fonte_externa === 'retroachievements') && <button role="menuitem" type="button" onClick={() => { setOpen(false); menu.onTrophies?.(); }}><Trophy size={14} /> Ver troféus</button>}
+        {menu.onGuide && <button role="menuitem" type="button" onClick={() => { setOpen(false); menu.onGuide?.(); }}><BookOpen size={14} /> Guia</button>}
+        {menu.onTrophies &&(game.fonte_externa === 'steam' || game.fonte_externa === 'retroachievements') && <button role="menuitem" type="button" onClick={() => { setOpen(false); menu.onTrophies?.(); }}><Trophy size={14} /> Ver troféus</button>}
         {menu.onMove && <><button role="menuitem" type="button" disabled={menu.first} onClick={() => { menu.onMove?.(-1); }}><ArrowUp size={14} /> Mover antes</button><button role="menuitem" type="button" disabled={menu.last} onClick={() => { menu.onMove?.(1); }}><ArrowDown size={14} /> Mover depois</button></>}
       </div>}
     </>}

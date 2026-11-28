@@ -490,6 +490,55 @@ input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer;
 .trophy-form .trophy-help { grid-column: 1 / -1; }
 .trophy-own-key { margin-top: 12px; }
 .trophy-own-key summary { cursor: pointer; padding: 6px 0; }
+
+/* Aba Guia: índice ao lado no computador, atalhos no topo no celular. */
+.guide-view { display: grid; gap: 14px; margin-top: 14px; min-width: 0; }
+.guide-top { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+.guide-top h2 { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.guide-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.guide-index { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (min-width: 1100px) {
+  .guide-body { grid-template-columns: 190px minmax(0, 1fr); align-items: start; }
+  .guide-index { grid-column: 1; grid-row: 1 / span 6; flex-direction: column; position: sticky; top: 16px; }
+  .guide-section { grid-column: 2; }
+}
+.guide-section { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-raised); min-width: 0; scroll-margin-top: 16px; }
+.guide-section label:not(.guide-check) { display: grid; gap: 6px; }
+.guide-facts, .guide-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+.guide-facts dt { font-size: .85rem; opacity: .75; }
+.guide-facts dd { font-weight: 600; overflow-wrap: anywhere; white-space: pre-wrap; }
+.guide-text { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
+.guide-link { display: inline-flex; gap: 6px; align-items: center; min-height: 40px; padding: 8px 14px; border: 1px solid var(--border); border-radius: 999px; color: inherit; text-decoration: none; overflow-wrap: anywhere; }
+.guide-link.is-saved { font-weight: 700; }
+.guide-steps, .guide-trophies, .guide-group ul, .guide-old ul { list-style: none; padding: 0; display: grid; gap: 12px; }
+.guide-steps > li { display: grid; gap: 8px; border-top: 1px solid var(--border); padding-top: 12px; }
+.guide-steps > li.is-done h4 { opacity: .65; text-decoration: line-through; }
+.guide-number { display: inline-grid; place-items: center; width: 26px; height: 26px; margin-right: 8px; border: 1px solid var(--border); border-radius: 50%; }
+.guide-refs { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.guide-refs li, .guide-refs button { border-radius: 999px; font-size: .85rem; overflow-wrap: anywhere; }
+.guide-refs li { border: 1px solid var(--border); padding: 3px 10px; }
+.guide-refs button { background: none; border: 0; color: inherit; cursor: pointer; padding: 3px 0; }
+.guide-trophies > li { display: flex; gap: 12px; align-items: flex-start; border-top: 1px solid var(--border); padding-top: 12px; }
+.guide-trophies > li > div { min-width: 0; display: grid; gap: 4px; }
+.guide-tag { display: inline-block; margin-left: 8px; padding: 1px 8px; border: 1px solid currentColor; border-radius: 999px; font-size: .75rem; }
+.guide-tip { border-left: 3px solid var(--border); padding-left: 10px; }
+.guide-check { display: flex; gap: 10px; align-items: flex-start; min-height: 32px; }
+.guide-check input, .guide-trophies input[type="checkbox"] { width: 20px; height: 20px; flex: none; }
+.guide-group summary, .guide-old summary { cursor: pointer; padding: 6px 0; font-weight: 600; }
+.guide-edit-card { display: grid; gap: 10px; border: 1px solid var(--border); border-radius: 10px; padding: 12px; min-width: 0; }
+.guide-edit-card legend { padding: 0 6px; overflow-wrap: anywhere; }
+.guide-view select, .guide-view input.input, .guide-view textarea { width: 100%; min-width: 0; }
+.guide-save { display: flex; gap: 10px; position: sticky; bottom: 12px; padding: 10px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-raised); z-index: 2; }
+@media (max-width: 760px) { .guide-save { bottom: 74px; } }
+.guide-videos { list-style: none; padding: 0; display: grid; gap: 14px; }
+.guide-video { display: grid; grid-template-columns: 168px minmax(0, 1fr); gap: 12px; align-items: start; border-top: 1px solid var(--border); padding-top: 12px; }
+.guide-video > div { min-width: 0; display: grid; gap: 6px; overflow-wrap: anywhere; }
+.guide-video-cover { display: grid; place-items: center; aspect-ratio: 16 / 9; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.guide-video-cover img { width: 100%; height: 100%; object-fit: cover; }
+.guide-player { grid-column: 1 / -1; width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: 10px; }
+.guide-video-search { display: grid; gap: 10px; }
+.guide-video-search form .input { flex: 1; min-width: 0; }
+@media (max-width: 560px) { .guide-video { grid-template-columns: minmax(0, 1fr); } .guide-video-cover { max-width: 280px; } }
 .trophy-result .confirm-box a { color: inherit; font-weight: 600; text-decoration: underline; }
 .trophy-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
 .trophy-mode { width: auto; padding: 8px 10px; }
@@ -727,3 +776,68 @@ input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer;
 .admin-switches small { display: block; font-size: 11px; color: var(--muted); }
 .admin-recovery h3 { display: flex; gap: 8px; align-items: center; }
 .recovery-code { font-family: ui-monospace, Consolas, monospace; font-size: 20px; letter-spacing: 2px; user-select: all; }
+
+/* Níveis e ranking de troféus. Os ícones são os do próprio Nexus; só a cor muda com o tipo. */
+.level-block { display: grid; gap: 14px; }
+.level-title { margin: 18px 0 0; font-size: 16px; }
+.tier-platina { --tier: #7fb8ff; }
+.tier-ouro { --tier: #e0ab2f; }
+.tier-prata { --tier: #a9b2c3; }
+.tier-bronze { --tier: #c9814f; }
+.level-card { display: grid; gap: 14px; border-color: color-mix(in srgb, var(--tier) 40%, var(--border)); background: linear-gradient(135deg, color-mix(in srgb, var(--tier) 12%, var(--surface)), var(--surface) 55%); }
+.level-head { display: flex; flex-wrap: wrap; align-items: center; gap: 18px; }
+.level-medal { width: 62px; height: 62px; border-radius: 50%; display: grid; place-items: center; color: var(--tier); border: 2px solid var(--tier); background: color-mix(in srgb, var(--tier) 14%, transparent); flex-shrink: 0; }
+.level-number { margin: 4px 0 0; display: flex; align-items: baseline; gap: 10px; }
+.level-number strong { font-size: 40px; line-height: 1; }
+.level-number span { color: var(--tier); font-weight: 600; }
+.level-points { margin: 0 0 0 auto; text-align: right; }
+.level-points strong { display: block; font-size: 22px; }
+.level-progress { appearance: none; width: 100%; height: 8px; border: 0; border-radius: 8px; overflow: hidden; background: var(--surface-raised); }
+.level-progress::-webkit-progress-bar { background: var(--surface-raised); }
+.level-progress::-webkit-progress-value { background: var(--tier); }
+.level-progress::-moz-progress-bar { background: var(--tier); }
+.level-next { margin: -8px 0 0; font-size: 12px; }
+.level-counts { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 10px; margin: 0; }
+.level-counts > div { border: 1px solid var(--border); border-radius: 12px; padding: 12px; }
+.level-counts dt { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); }
+.level-counts dt svg { color: var(--tier); }
+.level-counts dd { margin: 6px 0 0; font-size: 22px; font-weight: 600; }
+.level-card > p, .level-form p { margin: 0; font-size: 12px; }
+.level-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.level-form { display: grid; gap: 12px; }
+.level-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }
+.level-fields label { display: grid; gap: 6px; font-size: 12px; }
+.ranking { width: 100%; border-collapse: collapse; font-size: 12px; }
+.ranking th { text-align: left; font-size: 10px; letter-spacing: 1px; text-transform: uppercase; color: var(--muted); font-weight: 600; padding: 8px 10px; }
+.ranking td { padding: 12px 10px; border-top: 1px solid var(--border); font-variant-numeric: tabular-nums; }
+.ranking td[class^="tier-"] b, .ranking td[class^="tier-"]:not([data-label="Nível"]) { color: var(--tier); }
+.ranking td small { display: block; color: var(--muted); font-size: 10px; }
+.ranking tr.is-me { background: var(--selected); }
+.ranking-position { font-weight: 700; }
+.ranking-who { white-space: nowrap; }
+.ranking-who .avatar { display: inline-grid; vertical-align: middle; margin-right: 10px; }
+.ranking-who .avatar img { width: 100%; height: 100%; object-fit: cover; }
+/* Em telas estreitas a tabela larga vira um cartão por pessoa, com o nome de cada número. */
+@media (max-width: 1100px) {
+  .ranking, .ranking tbody { display: block; }
+  .ranking thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .ranking tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 12px; border: 1px solid var(--border); border-radius: 14px; padding: 14px; margin-bottom: 10px; }
+  .ranking td { display: block; border: 0; padding: 0; }
+  .ranking td[data-label]::before { content: attr(data-label); display: block; color: var(--muted); font-size: 10px; }
+  .ranking-position { grid-column: 1; align-self: center; font-size: 18px; }
+  .ranking-who { grid-column: 2 / -1; white-space: normal; overflow-wrap: anywhere; }
+}
+@media (max-width: 760px) { .level-points { margin-left: 0; text-align: left; width: 100%; } }
+
+/* Menu do jogo na lista de troféus: capa, nome e "…" abrem as mesmas ações. */
+.trophy-open { padding: 0; border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; }
+.trophy-games li > .trophy-open { align-self: start; }
+.trophy-name:hover strong { text-decoration: underline; }
+.trophy-game-head { align-items: center; }
+.trophy-game-head .trophy-name { overflow-wrap: anywhere; min-width: 0; }
+.trophy-game-head > .muted { margin-left: auto; }
+.trophy-menu-button { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 1px solid var(--border); border-radius: 50%; background: transparent; color: var(--text); flex-shrink: 0; }
+.trophy-menu-button:hover { background: var(--surface-raised); }
+.card-menu.trophy-menu { position: static; justify-self: end; width: min(260px, 100%); }
+.trophy-menu .trophy-menu-delete { color: var(--danger, #ff6b81); }
+.trophy-game-body .confirm-box { margin: 6px 0 0; }

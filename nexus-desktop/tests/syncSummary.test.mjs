@@ -33,3 +33,11 @@ test('other account-wide reasons are grouped without the Steam privacy link', ()
 test('without linked games the screen keeps its own explanation', () => {
   assert.equal(summarizeSync(result([], []), 'Nenhum jogo ligado.').headline, 'Nenhum jogo ligado.');
 });
+
+test('games left without a new level classification are mentioned', async () => {
+  const { summarizeSync } = await import('../src/services/syncSummary.ts');
+  const base = { atualizados: [], ignorados: [], consultado_em: '', total: 0 };
+  assert.equal(summarizeSync(base, 'vazio').levelsNote, '');
+  assert.match(summarizeSync({ ...base, sem_classificacao: 1 }, 'vazio').levelsNote, /^1 jogo ficou sem classificação nova/);
+  assert.match(summarizeSync({ ...base, sem_classificacao: 3 }, 'vazio').levelsNote, /^3 jogos ficaram sem classificação nova/);
+});

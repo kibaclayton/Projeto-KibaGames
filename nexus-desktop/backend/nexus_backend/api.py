@@ -21,9 +21,9 @@ from starlette.concurrency import run_in_threadpool
 from .covers import DETAILS_CACHE_SECONDS, SEARCH_CACHE_SECONDS, SOURCES, Cache, Throttle, download_cover, fetch_preview, game_details, search_covers
 from .database import Database, data_directory, normalize
 from .images import MAX_BYTES, download_image, store_image
-from . import accounts, avatars, igdb, maintenance, steam_login, trophies
+from . import accounts, avatars, guides, igdb, maintenance, rankings, steam_login, trophies, videos
 from .models import (AdminConfirm, AdminUpdate, AvatarSlot, CandidateRef, CollectionInput, Crop, DeviceToken, EntryChange, GameInput, ImageRef, Login, NetworkInput, OrderInput, PasswordChange, PasswordReset,
-                     PreferencesInput, ProfileCreate, RemoteImage, SteamKeyInput, TrophyImportInput, TrophySource, TrophySourceInput, TrophySyncInput)
+                     PreferencesInput, ProfileCreate, PsnTotals, RemoteImage,SteamKeyInput, TrophyImportInput, TrophySource, TrophySourceInput, TrophySyncInput)
 from .network import NetworkAccess
 from .security import Sessions, check_password, device_login, encode_password, forget_device, forget_devices, list_devices, remember_device
 from .service import SHELF_SQL, SHELVES, SUMMARY_COLUMNS, find_duplicate, game_result, owned, reorder_games, save_collection, save_game, validate_image
@@ -108,6 +108,9 @@ def create_app(directory: Path | None = None):
     complete_throttle = Throttle(limit=3, window=600)  # capas em lote pela Steam: dezenas de pedidos por execução
     achievements_cache = Cache(60 * 60)  # esquema e raridade global por jogo (nunca o estado do jogador)
     steam_logins = steam_login.PendingLogins()
+    video_cache = Cache(videos.CACHE_SECONDS)
+    video_search_throttle = Throttle(limit=10, window=600)  # o limite gratuito do Google é do dia e vale para todos os perfis
+    video_info_throttle = Throttle(limit=120, window=60)
     app.state.db = db
     app.state.sessions = sessions
     app.state.network = network
@@ -621,6 +624,24 @@ def create_app(directory: Path | None = None):
             owned(conn, 'jogos', game_id, user_id)
             conn.execute('DELETE FROM jogos WHERE id=? AND usuario_id=?', (game_id, user_id))
 
+    # Aba Guia: só o dono do jogo lê e grava. Não depende da permissão de troféus nem muda os dados do jogo.
+
+    @app.get('/api/jogos/{game_id}/guia')
+    def read_guide(game_id: int, user_id: User):
+        with db.connection() as conn:
+            owned(conn, 'jogos', game_id, user_id)
+            return guides.read(conn, game_id)
+
+    @app.put('/api/jogos/{game_id}/guia')
+    def save_guide(game_id: int, model: guides.GuiaSave, user_id: User):
+        with db.connection() as conn:
+            conn.execute('BEGIN IMMEDIATE')
+            owned(conn, 'jogos', game_id, user_id)
+            saved = guides.save(conn, game_id, model)
+            if saved is None:
+                raise HTTPException(409, guides.CONFLICT)
+            return saved
+
     @app.get('/api/colecoes')
     def collections(user_id: User):
         with db.connection() as conn:
@@ -948,6 +969,74 @@ def create_app(directory: Path | None = None):
         return {'fontes': trophies.all_status(db.directory, user_id), 'local': from_this_computer(request),
                 'chave_compartilhada': trophies.load_shared_key(db.directory) is not None}
 
+    # Vídeos da Guia. A chave do YouTube é do administrador e nunca volta ao navegador; título, canal e capa ficam só em memória.
+
+    @app.get('/api/admin/youtube-chave')
+    def youtube_key_status(admin_id: Admin):
+        return {'configurada': videos.load_key(db.directory) is not None}
+
+    @app.put('/api/admin/youtube-chave')
+    def youtube_key_save(model: videos.YoutubeKeyInput, admin_id: Admin):
+        trophy_allow(admin_id)
+        try:
+            api_key = videos.validate_key(model.api_key)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        warning = ''
+        try:
+            videos.check_key(api_key)
+        except videos.VideoError as exc:
+            if exc.codigo == 'recusada':
+                raise HTTPException(422, 'O Google recusou a chave. Confira se copiou a chave inteira e se a "YouTube Data API v3" está ativada no projeto.') from exc
+            warning = str(exc)
+        videos.save_key(db.directory, api_key)
+        video_cache.items.clear()
+        return {'configurada': True, 'aviso': warning}
+
+    @app.delete('/api/admin/youtube-chave', status_code=204)
+    def youtube_key_remove(admin_id: Admin):
+        videos.remove_key(db.directory)
+        video_cache.items.clear()
+
+    @app.get('/api/videos/chave')
+    def youtube_key_available(user_id: User):
+        return {'configurada': videos.load_key(db.directory) is not None}
+
+    @app.post('/api/videos/buscar')
+    def video_search(model: videos.VideoSearchInput, user_id: User):
+        """Só quando a pessoa toca em "Procurar vídeos". O texto vai ao Google; nada entra no guia sozinho."""
+        with db.connection() as conn:
+            owned(conn, 'jogos', model.jogo_id, user_id)
+        api_key = videos.load_key(db.directory)
+        if not api_key:
+            raise HTTPException(409, 'O administrador ainda não guardou a chave do YouTube. Dá para adicionar um vídeo colando o link.')
+        if not video_search_throttle.allow(user_id):
+            raise HTTPException(429, 'Muitas buscas seguidas. Aguarde alguns minutos.', headers={'Retry-After': '600'})
+        key = ('busca', model.texto.casefold())
+        items = video_cache.get(key)
+        if items is None:
+            try:
+                items = videos.search(api_key, model.texto)
+            except videos.VideoError as exc:
+                raise HTTPException(409, str(exc)) from exc
+            video_cache.set(key, items)
+        return {'itens': items}
+
+    @app.get('/api/videos/info')
+    def video_info(user_id: User, tipo: Literal['video', 'playlist'], id: str = Query(..., max_length=64)):
+        if not videos.valid_id(tipo, id):
+            raise HTTPException(422, 'Endereço de vídeo ou playlist inválido.')
+        info = video_cache.get((tipo, id))
+        if info is None:
+            if not video_info_throttle.allow(user_id):
+                raise HTTPException(429, 'Muitas consultas seguidas. Aguarde um minuto.', headers={'Retry-After': '60'})
+            try:
+                info = videos.details(tipo, id)
+            except videos.VideoError as exc:
+                raise HTTPException(409, str(exc)) from exc
+            video_cache.set((tipo, id), info)
+        return info
+
     # Chave única da Steam: só o administrador, neste computador, grava ou apaga. Ela nunca volta ao navegador.
 
     @app.get('/api/admin/steam-chave')
@@ -1147,6 +1236,41 @@ def create_app(directory: Path | None = None):
                 'totais': {'jogos': len(items), 'com_trofeus': sum(1 for i in items if i['trofeus_total']), 'platinados': sum(1 for i in items if i['platinado']),
                            'obtidos': sum(i['trofeus_obtidos'] for i in items), 'total': sum(i['trofeus_total'] for i in items), 'ligados': sum(1 for i in items if i['fonte'])}}
 
+    # Níveis e ranking (PlayStation digitada, Steam classificada). A permissão exigida está em accounts.required_permission.
+    def steam_account_of(profile_id: int) -> str:
+        return trophies.linked_account(db.directory, 'steam', profile_id)
+
+    @app.get('/api/trofeus/ranking')
+    def trophy_ranking(user_id: User, lado: Literal['psn', 'steam'] = 'psn'):
+        with db.connection() as conn:
+            steam = None
+            if lado == 'steam':
+                account = steam_account_of(user_id)
+                person = conn.execute('SELECT papel,permissoes FROM usuarios WHERE id=?', (user_id,)).fetchone()
+                steam = {'vinculada': bool(account), 'pode_sincronizar': accounts.permissions(person)['importar'],
+                         'pendentes': rankings.steam_pending(conn, user_id, account)}
+            return {'lado': lado, 'meu': rankings.my_card(conn, user_id, lado, steam_account_of),
+                    'itens': rankings.board(conn, lado, user_id, steam_account_of),
+                    'meus_totais': rankings.psn_totals(conn, user_id) if lado == 'psn' else None, 'steam': steam}
+
+    @app.put('/api/trofeus/psn')
+    def save_psn_totals(model: PsnTotals, user_id: User):
+        """Grava só os totais do perfil da sessão. Nada é consultado na PlayStation."""
+        stamp = datetime.now(timezone.utc).isoformat(timespec='seconds')
+        with db.connection() as conn:
+            rankings.save_psn(conn, user_id, model.model_dump(), stamp)
+            return rankings.my_card(conn, user_id, 'psn', steam_account_of)
+
+    @app.get('/api/trofeus/ranking/{profile_id}/avatar')
+    def ranking_avatar(profile_id: int, user_id: User):
+        """Só a miniatura do avatar atual de quem aparece no ranking; as demais imagens continuam privadas."""
+        with db.connection() as conn:
+            image_id = rankings.ranked_avatar(conn, profile_id, steam_account_of)
+        path = db.directory / 'images' / f'{image_id}.thumb.webp'
+        if not image_id or not path.is_file():
+            raise HTTPException(404, 'Foto não disponível.')
+        return FileResponse(path, media_type='image/webp')
+
     @app.get('/api/trofeus/jogo/{game_id}')
     def trophy_list(game_id: int, user_id: User):
         """Visualizador: cada conquista do jogo (nome, descrição, ícone, obtida e quando, raridade) pela conta vinculada do perfil.
@@ -1164,9 +1288,15 @@ def create_app(directory: Path | None = None):
         try:
             result = trophies.achievement_list(source, config, game['id_externo'], cache=achievements_cache)
         except trophies.SourceError as exc:
+            if source == 'steam' and exc.sem_conquistas_certo:  # a resposta também verifica o jogo para o nível
+                with db.connection() as conn:
+                    rankings.record_steam(conn, user_id, game_id, game['id_externo'], config['identificacao'], {'ouro': 0, 'prata': 0, 'bronze': 0}, 0, None,
+                                          datetime.now(timezone.utc).isoformat(timespec='seconds'))
             raise HTTPException(409, str(exc)) from exc
         with db.connection() as conn:
             stamp = trophies.record_counts(conn, user_id, game_id, source, result['obtidos'], result['total'], result['escopo'])
+            if source == 'steam' and result['classificacao'] is not None:
+                rankings.record_steam(conn, user_id, game_id, game['id_externo'], config['identificacao'], result['classificacao'], result['total'], None, stamp)
         return {'jogo': {'id': game['id'], 'nome': game['nome'], 'plataforma': game['plataforma'], 'fonte': source, 'titulo_fonte': result['titulo']},
                 'itens': result['itens'], 'obtidos': result['obtidos'], 'total': result['total'], 'consultado_em': stamp}
 
@@ -1180,7 +1310,7 @@ def create_app(directory: Path | None = None):
         with db.connection() as conn:
             if model.jogo_id:
                 owned(conn, 'jogos', model.jogo_id, user_id)
-            return trophies.sync(conn, user_id, configs, model.jogo_id)
+            return trophies.sync(conn, user_id, configs, model.jogo_id, cache=achievements_cache)
 
     @app.get('/api/imagens/{image_id}')
     def image(image_id: str, user_id: User, miniatura: bool = False):

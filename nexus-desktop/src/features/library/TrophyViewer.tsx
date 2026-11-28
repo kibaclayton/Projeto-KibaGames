@@ -44,6 +44,8 @@ function Icon({ item }: { item: Achievement }) {
   return <span className={`achievement-icon ${item.obtida ? '' : 'is-locked'}`}>{objectUrl ? <img src={objectUrl} alt="" /> : item.obtida ? <Trophy size={22} /> : <Lock size={20} />}</span>;
 }
 
+export { Icon as AchievementIcon };
+
 /**
  * Visualizador de conquistas de um jogo ligado à Steam ou ao RetroAchievements. Lê pela conta vinculada do perfil; a
  * contagem obtidos/total do jogo é atualizada pelo serviço na mesma consulta, e `onClose(true)` avisa que a lista deve recarregar.

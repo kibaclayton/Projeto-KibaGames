@@ -4,7 +4,7 @@ import os
 import sqlite3
 import unicodedata
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 10
 
 
 def normalize(value: str) -> str:
@@ -145,6 +145,32 @@ ALTER TABLE usuarios ADD COLUMN recuperacao_hash TEXT NOT NULL DEFAULT '';
 CREATE UNIQUE INDEX idx_usuarios_email ON usuarios(email) WHERE email<>'';
 UPDATE usuarios SET papel='admin' WHERE id=(SELECT min(id) FROM usuarios);
 PRAGMA user_version = 8;
+""",
+    # Níveis de troféu: os quatro totais da PlayStation digitados por cada perfil e a classificação por raridade de cada
+    # jogo ligado à Steam, com a conta de onde veio. Platina e nível são calculados na hora.
+    9: """
+CREATE TABLE trofeus_psn (
+ usuario_id INTEGER PRIMARY KEY REFERENCES usuarios(id) ON DELETE CASCADE,
+ platina INTEGER NOT NULL CHECK(platina >= 0), ouro INTEGER NOT NULL CHECK(ouro >= 0),
+ prata INTEGER NOT NULL CHECK(prata >= 0), bronze INTEGER NOT NULL CHECK(bronze >= 0), atualizado TEXT NOT NULL
+);
+CREATE TABLE trofeus_steam (
+ jogo_id INTEGER PRIMARY KEY REFERENCES jogos(id) ON DELETE CASCADE,
+ usuario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+ app_id TEXT NOT NULL, conta TEXT NOT NULL,
+ ouro INTEGER NOT NULL CHECK(ouro >= 0), prata INTEGER NOT NULL CHECK(prata >= 0), bronze INTEGER NOT NULL CHECK(bronze >= 0),
+ total INTEGER NOT NULL CHECK(total >= 0), minutos INTEGER CHECK(minutos >= 0), atualizado TEXT NOT NULL
+);
+CREATE INDEX idx_trofeus_steam_usuario ON trofeus_steam(usuario_id);
+PRAGMA user_version = 9;
+""",
+    # Aba Guia: um documento por jogo, escrito pelo dono do jogo. `versao` evita que um aparelho apague a edição de outro.
+    10: """
+CREATE TABLE guias (
+ jogo_id INTEGER PRIMARY KEY REFERENCES jogos(id) ON DELETE CASCADE,
+ conteudo TEXT NOT NULL DEFAULT '{}', versao INTEGER NOT NULL DEFAULT 0 CHECK(versao >= 0), atualizado TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+PRAGMA user_version = 10;
 """,
 }
 # Sempre existe um administrador quando há perfis (vale também para bibliotecas importadas depois da migração).

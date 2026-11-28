@@ -5,7 +5,8 @@ import { AvatarImage } from './components/AvatarImage';
 import { BackendPanel } from './components/BackendPanel';
 import { Button, Modal } from './components/ui';
 import { HomeView } from './features/home/HomeView';
-import { GamePage } from './features/library/GamePage';
+import { canLeave } from './features/guide/guard';
+import { GamePage, type GameTab } from './features/library/GamePage';
 import { LibraryView, initialFilters, type LibraryFilters } from './features/library/LibraryView';
 import { QuickAdd } from './features/library/QuickAdd';
 import { TrophyHub } from './features/library/TrophyHub';
@@ -73,8 +74,11 @@ export function App() {
   const visiblePages = pages.filter(item => item.id !== 'trophies' || !session || access?.trofeus !== false);
   const profile = session?.perfil.id ?? 0;
   const changeFilters = useCallback((change: Partial<LibraryFilters>) => setFilters(current => ({ ...current, ...change })), []);
-  const go = (next: Page) => { setPage(next); setOpenGame(null); void refreshSummary(); };
-  const openSettings = (tab: SettingsTab) => { setSettingsTab(tab); go('settings'); };
+  // Um jogo abre nos detalhes ou direto na Guia; sair com o guia em edição pede confirmação.
+  const [openTab, setOpenTab] = useState<GameTab>('detalhes');
+  const openPage = (id: number, tab: GameTab = 'detalhes') => { setOpenTab(tab); setOpenGame(id); };
+  const go = (next: Page) => { if (!canLeave()) return; setPage(next); setOpenGame(null); void refreshSummary(); };
+  const openSettings = (tab: SettingsTab) => { if (!canLeave()) return; setSettingsTab(tab); setPage('settings'); setOpenGame(null); void refreshSummary(); };
   const toggleTheme = () => visual.update({ ...visual.preferences, tema: visual.preferences.tema === 'claro' ? 'escuro' : 'claro' });
   const login = () => setLoginOpen(true);
   // Entrou pelo pop-up: ele fecha sozinho. Trocou de perfil: nada do perfil anterior continua na tela.
@@ -101,18 +105,18 @@ export function App() {
     <div className="workspace">
       <header className="topbar"><h1 className="topbar-title">{title}</h1><div className="header-actions">
         {session && access?.aparencia && <Button variant="ghost" aria-label={theme === 'dark' ? 'Ativar tema claro' : 'Ativar tema escuro'} onClick={toggleTheme}>{theme === 'dark' ? <Sun size={19} /> : <Moon size={19} />}</Button>}
-        {session && <Button variant="primary" className="add-button" onClick={() => setAdding(true)}><Plus size={18} /> <span>Adicionar jogo</span></Button>}
+        {session && <Button variant="primary" className="add-button" onClick={() => { if (canLeave()) setAdding(true); }}><Plus size={18} /> <span>Adicionar jogo</span></Button>}
       </div></header>
       <main id="content" tabIndex={-1}>
         {steamNotice && <div className="confirm-box" role={steamNotice.ok ? 'status' : 'alert'}><p>{steamNotice.message}{steamNotice.ok && !session && ' Entre no Nexus de novo para continuar.'}</p><Button onClick={() => setSteamNotice(null)}>Entendi</Button></div>}
-        {openGame !== null && session ? <GamePage key={`${profile}:${openGame}:${libraryEpoch}`} gameId={openGame} onBack={() => setOpenGame(null)} />
-          : page === 'home' ? <HomeView key={`${profile}:${libraryEpoch}`} onOpenGame={setOpenGame} onShelf={shelf => { setFilters({ ...initialFilters(), shelf }); go('games'); }} onAdd={() => setAdding(true)} onImport={() => openSettings('importar')} onLogin={login} />
-          : page === 'games' ? <LibraryView key={`${profile}:${libraryEpoch}`} filters={filters} onFilters={changeFilters} onOpenGame={setOpenGame} onAdd={() => setAdding(true)} onLogin={login} />
-          : page === 'trophies' && access?.trofeus !== false ? <TrophyHub key={`${profile}:${libraryEpoch}`} onLogin={login} onOpenSettings={() => openSettings('importar')} />
+        {openGame !== null && session ? <GamePage key={`${profile}:${openGame}:${libraryEpoch}`} gameId={openGame} initialTab={openTab} onBack={() => setOpenGame(null)} />
+          : page === 'home' ? <HomeView key={`${profile}:${libraryEpoch}`} onOpenGame={openPage} onShelf={shelf => { setFilters({ ...initialFilters(), shelf }); go('games'); }} onAdd={() => setAdding(true)} onImport={() => openSettings('importar')} onLogin={login} />
+          : page === 'games' ? <LibraryView key={`${profile}:${libraryEpoch}`} filters={filters} onFilters={changeFilters} onOpenGame={openPage} onOpenGuide={id => openPage(id, 'guia')} onAdd={() => setAdding(true)} onLogin={login} />
+          : page === 'trophies' && access?.trofeus !== false ? <TrophyHub key={`${profile}:${libraryEpoch}`} onLogin={login} onOpenSettings={() => openSettings('importar')} onOpenGame={openPage} onOpenGuide={id => openPage(id, 'guia')} />
           : <SettingsView tab={settingsTab} onTab={setSettingsTab} visual={{ preferences: visual.preferences, onChange: visual.update, perProfile: visual.perProfile, saveError: visual.saveError }} onLibraryChanged={() => void refreshSummary()} />}
       </main>
     </div>
-    {adding && session && <QuickAdd onClose={() => setAdding(false)} onAdded={(game, open) => { setLibraryEpoch(n => n + 1); void refreshSummary(); if (open) setOpenGame(game.id); }} />}
+    {adding && session && <QuickAdd onClose={() => setAdding(false)} onAdded={(game, open) => { setLibraryEpoch(n => n + 1); void refreshSummary(); if (open) openPage(game.id); }} />}
     <Modal open={loginOpen && !session} onClose={() => setLoginOpen(false)} title="Entrar">{loginOpen && !session && <BackendPanel />}</Modal>
   </div>;
 }

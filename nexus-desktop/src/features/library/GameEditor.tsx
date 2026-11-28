@@ -43,6 +43,14 @@ export function GameEditor({ gameId, collections, onClose, onSaved }: { gameId: 
   const [error, setError] = useState('');
   const [coverUrl, setCoverUrl] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // A confirmação só fala do guia quando há um; sem resposta do serviço, avisa por segurança.
+  const [hasGuide, setHasGuide] = useState(false);
+  useEffect(() => {
+    if (!confirmDelete || !gameId) return;
+    let active = true;
+    api.guide(gameId).then(result => { if (active) setHasGuide(result.versao > 0); }).catch(() => { if (active) setHasGuide(true); });
+    return () => { active = false; };
+  }, [api, confirmDelete, gameId]);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [jump, setJump] = useState<{ iso: string | null; key: number }>({ iso: null, key: 0 });
@@ -212,7 +220,7 @@ export function GameEditor({ gameId, collections, onClose, onSaved }: { gameId: 
         <ul id="fill-confirm-list" className="fill-changes">{pending.map(change => <li key={change.field}><strong>{change.label}:</strong> <s>{shown(change.field, change.current)}</s> passa a ser “{shown(change.field, change.next)}”</li>)}</ul>
         <Button onClick={() => { setForm(applyChanges(form, pending, lastDetails ?? undefined)); setDirty(true); setPending(null); }}>Substituir</Button><Button onClick={() => setPending(null)}>Manter os meus</Button></div>}
       {confirmDiscard && <div className="confirm-box" role="alert"><p>Descartar as alterações deste jogo?</p><Button onClick={onClose}>Descartar</Button><Button onClick={() => setConfirmDiscard(false)}>Continuar editando</Button></div>}
-      {confirmDelete && <div className="confirm-box" role="alert"><p>Excluir “{form.nome}” da sua biblioteca? Esta ação não pode ser desfeita.</p><Button disabled={busy} onClick={async () => { setBusy(true); try { await api.deleteGame(gameId); onSaved(true); } catch (cause) { setError((cause as Error).message); } finally { setBusy(false); } }}>Confirmar exclusão</Button><Button onClick={() => setConfirmDelete(false)}>Manter jogo</Button></div>}
+      {confirmDelete && <div className="confirm-box" role="alert"><p>Excluir “{form.nome}” da sua biblioteca?{hasGuide ? ' O guia escrito para ele também é apagado.' : ''} Esta ação não pode ser desfeita.</p><Button disabled={busy} onClick={async () => { setBusy(true); try { await api.deleteGame(gameId); onSaved(true); } catch (cause) { setError((cause as Error).message); } finally { setBusy(false); } }}>Confirmar exclusão</Button><Button onClick={() => setConfirmDelete(false)}>Manter jogo</Button></div>}
       <div className="editor-footer"><Button onClick={() => setConfirmDelete(true)} disabled={busy}><Trash2 size={16} /> Excluir</Button><span /><Button onClick={close} disabled={busy}>Cancelar</Button><Button type="submit" variant="primary" disabled={busy || !form.nome.trim()}><Save size={16} />{busy ? 'Salvando…' : 'Salvar jogo'}</Button></div>
     </form>}
   </Modal>;

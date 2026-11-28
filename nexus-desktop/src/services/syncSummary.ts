@@ -19,5 +19,7 @@ export function summarizeSync(result: TrophySyncResult, emptyText: string) {
   let headline = emptyText;
   if (result.total > 0 && updated === 0) headline = result.total === 1 ? 'O jogo não foi atualizado.' : `Nenhum dos ${result.total} jogos foi atualizado.`;
   else if (result.total > 0) headline = `${updated} de ${result.total} jogos atualizados; ${changed.length === 1 ? '1 mudou' : `${changed.length} mudaram`}.`;
-  return { headline, blocked: [...blocked.values()], others, changed };
+  const pending = result.sem_classificacao ?? 0;
+  const levelsNote = pending ? `${pending === 1 ? '1 jogo ficou' : `${pending} jogos ficaram`} sem classificação nova nos níveis, porque a Steam não informou a raridade. A anterior continua valendo; sincronize de novo mais tarde.` : '';
+  return { headline, blocked: [...blocked.values()], others, changed, levelsNote };
 }

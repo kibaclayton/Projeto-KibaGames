@@ -142,7 +142,7 @@ def test_migration_to_schema_8_makes_the_oldest_profile_the_administrator(tmp_pa
     conn.commit(); conn.close()
     db.initialize()
     with db.connection() as conn:
-        assert conn.execute('PRAGMA user_version').fetchone()[0] == SCHEMA_VERSION == 8
+        assert conn.execute('PRAGMA user_version').fetchone()[0] == SCHEMA_VERSION
         rows = [(r['nome'], r['papel'], r['situacao'], r['email']) for r in conn.execute('SELECT * FROM usuarios ORDER BY id')]
         assert rows == [('Kiba Clayton', 'admin', 'ativo', ''), ('Kiba Juan', 'usuario', 'ativo', '')]
         assert conn.execute('SELECT count(*) FROM jogos').fetchone()[0] == 1

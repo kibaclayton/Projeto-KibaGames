@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Download, HardDrive, Images, Palette, RotateCcw, Smartphone, UserRound, Users } from 'lucide-react';
 import { AdminPanel } from './AdminPanel';
 import { SteamKeyCard } from './SteamKeyCard';
+import { YoutubeKeyCard } from './YoutubeKeyCard';
 import { AccountPanel } from '../../components/AccountPanel';
 import { BackendPanel } from '../../components/BackendPanel';
 import { EntryPanel } from '../../components/EntryPanel';
@@ -51,6 +52,7 @@ export function SettingsView({ tab, onTab, visual, onLibraryChanged }: { tab: Se
       {current === 'pessoas' && <AdminPanel />}
       {current === 'importar' && <>
         {access?.papel === 'admin' && ON_THIS_COMPUTER && <SteamKeyCard onChanged={() => setKeyEpoch(n => n + 1)} />}
+        {access?.papel === 'admin' && ON_THIS_COMPUTER && <YoutubeKeyCard />}
         <TrophyPanel key={keyEpoch} onLibraryChanged={onLibraryChanged} /><BulkCovers onLibraryChanged={onLibraryChanged} /></>}
       {current === 'visual' && <Personalize {...visual} />}
       {current === 'celular' && (ON_THIS_COMPUTER ? <NetworkPanel /> : <Panel><p>O acesso pelo celular é ligado e desligado só no computador onde o Nexus está instalado.</p></Panel>)}
