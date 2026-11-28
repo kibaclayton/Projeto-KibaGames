@@ -213,6 +213,22 @@ def test_achievement_lists_keep_source_order_hide_foreign_icons_and_expose_rarit
         trophies.steam_achievement_list(STEAM, '620', transport({}, fail={'https://api.steampowered.com/': 400}))
 
 
+def test_a_refused_account_is_asked_once_and_every_game_says_why(tmp_path, monkeypatch):
+    fetch = transport({'https://api.steampowered.com/IPlayerService/GetRecentlyPlayedGames': RECENT}, fail={'https://api.steampowered.com/ISteamUserStats': 403})
+    monkeypatch.setattr(trophies, 'http_fetch', fetch)
+    with TestClient(create_app(tmp_path), client=('127.0.0.1', 5000)) as client:
+        _, headers = profile(client)
+        assert client.put('/api/trofeus/fontes/steam', headers=headers, json=STEAM).status_code == 200
+        for name, app_id in (('Um', '620'), ('Dois', '440')):
+            assert client.post('/api/jogos', headers=headers, json={'nome': name, 'fonte_externa': 'steam', 'id_externo': app_id}).status_code == 201
+        asked_before = len(fetch.calls)
+        result = client.post('/api/trofeus/sincronizar', headers=headers, json={}).json()
+        assert len(fetch.calls) == asked_before + 1, 'the refusal stops the loop'
+        assert [item['codigo'] for item in result['ignorados']] == ['privado', 'privado']
+        message = result['ignorados'][0]['motivo']
+        assert 'Meu perfil' in message and 'Detalhes do jogo' in message and 'Público' in message
+
+
 def test_viewer_route_requires_a_linked_game_and_records_the_counts(tmp_path, monkeypatch):
     fetch = transport({'https://api.steampowered.com/IPlayerService/GetRecentlyPlayedGames': RECENT, 'https://api.steampowered.com/ISteamUserStats/GetPlayerAchievements': PLAYER,
                        'https://api.steampowered.com/ISteamUserStats/GetSchemaForGame': SCHEMA, 'https://api.steampowered.com/ISteamUserStats/GetGlobalAchievementPercentagesForApp': GLOBAL})

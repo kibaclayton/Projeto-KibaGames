@@ -350,6 +350,17 @@ Pedido do usuário: no celular a tela não mostrava onde digitar o usuário, ele
 - **Limite conhecido:** a consulta continua sendo uma por jogo e sem barra de progresso; o navegador do celular pode desistir antes dos 10 minutos se a tela apagar. A duração real não foi medida.
 - **Testes:** front **43** (novos em `requestTimeout.test.mjs` e `api.test.mjs`), TypeScript estrito. Back-end sem mudança. Não foi conferido no celular.
 
+## Aviso curto quando a Steam recusa a conta (28/11/2026)
+
+**Instalado em 28/11/2026 com OK do usuário (release `20261128-124236`) e enviado ao GitHub no mesmo dia, também com OK.**
+
+- **Instalação:** a primeira tentativa de backup parou porque o navegador interno ainda segurava um arquivo de cache; nada foi instalado e o Nexus reabriu. O script passou a esperar esses processos fecharem. Backup válido em `%LOCALAPPDATA%\NexusWolfs.antes-do-aviso-steam-20261128-124430` (1233 arquivos idênticos por SHA-256, integridade ok, esquema 8, 2 usuários, 233 jogos). A pasta `...-124355`, da tentativa que falhou, é uma cópia **incompleta** e não serve para restaurar. O instalador não alterou o banco. Scripts em `work/instalacao-aviso-steam/`. Para voltar atrás: `release\NexusWolfs-Setup-0.3.0-20261127-214951.exe`.
+
+- **Caso real:** num dos perfis, a Steam mostrava a conta como pública e listava os jogos, mas respondia `403 Profile is not public` às conquistas dos 4 jogos testados; no outro perfil, com a mesma chave, funcionava. A tela repetia a mesma frase 35 vezes, embora só o primeiro jogo tivesse sido consultado.
+- **Agora:** o que vale para a conta inteira aparece uma vez, com a contagem de jogos e o que ajustar na privacidade; motivos de um jogo só ficam recolhidos. O resumo diz quantos jogos foram **atualizados**. A página *Troféus* e os *Ajustes* usam o mesmo componente (`SyncResult.tsx`).
+- **Serviço:** cada item ignorado traz `codigo`. A consulta continua parando na primeira recusa.
+- **Testes:** back-end **171**, front **47**, TypeScript estrito e build. Conferido na biblioteca de teste com uma ligação falsa, depois apagada (a Steam de verdade recusou), em desktop e em 375 px.
+
 ## Migração real: pendência externa (resolvida em 24/10/2026; histórico)
 
 O importador foi implementado e testado com bases isoladas, mas **os dados pessoais ainda não foram importados**. Este ambiente recebeu `PermissionError / WinError 5` ao ler `%LOCALAPPDATA%/NexusPlay/conexao.dat`. Nenhuma tentativa alterou o MySQL original.

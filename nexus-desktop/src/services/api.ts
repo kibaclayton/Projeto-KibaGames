@@ -81,7 +81,7 @@ export interface TrophyOverviewItem { id: number; nome: string; plataforma: stri
 export interface TrophyOverview { itens: TrophyOverviewItem[]; fontes_vinculadas: TrophySource[]; totais: { jogos: number; com_trofeus: number; platinados: number; obtidos: number; total: number; ligados: number } }
 export interface TrophySyncResult {
   atualizados: { id: number; nome: string; antes: { obtidos: number; total: number }; obtidos: number; total: number; mudou: boolean }[];
-  ignorados: { id: number; nome: string; motivo: string }[]; consultado_em: string; total: number;
+  ignorados: { id: number; nome: string; motivo: string; codigo: string }[]; consultado_em: string; total: number;
 }
 /** Resultado resumido da busca: `fonte + id` é a identidade estável usada para pedir a ficha completa ao serviço. */
 export interface CoverCandidate { fonte: CoverSource; id: string; titulo: string; imagem: string; previa: string; origem: string; ano: number | null; plataformas: string[] }

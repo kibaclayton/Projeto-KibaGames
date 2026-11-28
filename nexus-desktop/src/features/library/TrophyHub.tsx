@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Award, Link2, RefreshCw, Settings2, Trophy } from 'lucide-react';
+import { SyncResult } from '../../components/SyncResult';
 import { Button, Panel } from '../../components/ui';
 import { useBackend } from '../../services/BackendProvider';
 import { SOURCE_NAMES, type TrophyOverview, type TrophyOverviewItem, type TrophySyncResult } from '../../services/api';
@@ -70,7 +71,7 @@ export function TrophyHub({ onLogin, onOpenSettings }: { onLogin: () => void; on
         <Button variant="ghost" onClick={onOpenSettings}><Settings2 size={16} /> Importar jogos da conta</Button>
       </div>
     </div>}
-    {sync && <p role="status" className="muted trophy-result">{sync.total === 0 ? 'Nenhum jogo ligado a uma fonte vinculada.' : `${sync.atualizados.length} de ${sync.total} jogos consultados; ${sync.atualizados.filter(u => u.mudou).length} mudaram.`}{sync.ignorados.length ? ` Não atualizados: ${sync.ignorados.map(u => `${u.nome} (${u.motivo})`).join('; ')}` : ''}</p>}
+    {sync && <SyncResult result={sync} emptyText="Nenhum jogo ligado a uma fonte vinculada." />}
     {data && data.fontes_vinculadas.length > 0 && <p className="muted">Fontes vinculadas: {data.fontes_vinculadas.map(source => SOURCE_NAMES[source]).join(', ')}. Troféus de PlayStation, Xbox e Nintendo continuam manuais (sem API oficial).</p>}
     <div className="family-chips" role="group" aria-label="Filtro">{FILTERS.map(([value, label]) => <button key={value} type="button" className={`chip ${filter === value ? 'selected' : ''}`} aria-pressed={filter === value} onClick={() => setFilter(value)}>{label}</button>)}</div>
     {loading && !data ? <p role="status">Carregando troféus…</p>

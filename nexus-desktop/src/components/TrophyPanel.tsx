@@ -3,6 +3,7 @@ import { Download, ExternalLink, Link2, RefreshCw, Trophy, Unlink } from 'lucide
 import { ON_THIS_COMPUTER, type TrophyGameItem, type TrophySource, type TrophySourceStatus, type TrophySources, type TrophySyncResult } from '../services/api';
 import { useBackend } from '../services/BackendProvider';
 import { formatDuration } from '../features/library/model';
+import { SyncResult } from './SyncResult';
 import { Button } from './ui';
 
 const HELP: Record<TrophySource, { identification: string; placeholder: string; keyHelp: string; keyUrl: string; idHelp: string }> = {
@@ -203,11 +204,7 @@ export function TrophyPanel({ onLibraryChanged }: { onLibraryChanged: () => void
       {syncing && <p role="status" className="muted">Cada jogo é consultado um de cada vez. Com muitos jogos leva alguns minutos: deixe esta tela aberta.</p>}
       <div className="trophy-actions"><Button variant="primary" disabled={syncing} onClick={() => void syncNow()}><RefreshCw size={16} /> {syncing ? 'Sincronizando…' : 'Sincronizar agora'}</Button></div>
       {syncError && <p role="alert" className="form-error">{syncError}</p>}
-      {sync && <div role="status" className="trophy-result">
-        <p>{sync.total === 0 ? 'Nenhum jogo da biblioteca está ligado a uma fonte vinculada. Importe jogos acima ou escolha um resultado da Steam no editor.' : `${sync.atualizados.length} de ${sync.total} jogos consultados; ${sync.atualizados.filter(u => u.mudou).length} mudaram.`}</p>
-        {sync.atualizados.filter(u => u.mudou).length > 0 && <ul>{sync.atualizados.filter(u => u.mudou).map(u => <li key={u.id}>{u.nome}: {u.antes.obtidos}/{u.antes.total} → {u.obtidos}/{u.total}</li>)}</ul>}
-        {sync.ignorados.length > 0 && <ul>{sync.ignorados.map(u => <li key={u.id}>{u.nome}: {u.motivo}</li>)}</ul>}
-      </div>}
+      {sync && <SyncResult result={sync} emptyText="Nenhum jogo da biblioteca está ligado a uma fonte vinculada. Importe jogos acima ou escolha um resultado da Steam no editor." />}
     </div>}
     <p className="muted trophy-help">PlayStation, Xbox, Nintendo e Epic não oferecem API oficial de troféus para o usuário; nesses jogos os valores continuam manuais, por segurança da sua conta.</p>
   </section>;

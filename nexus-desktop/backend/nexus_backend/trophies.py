@@ -289,6 +289,11 @@ def steam_games(config: dict, mode: str = 'recentes', fetch=None) -> list[dict]:
     return items[:MAX_LIST]
 
 
+# A Steam responde 403 quando a conta não está pública (e também a uma chave inválida, que afetaria todos os perfis).
+REFUSED_MESSAGE = ('A Steam não liberou as conquistas desta conta. Na privacidade da Steam, usando essa conta, deixe "Meu perfil" e "Detalhes do jogo" '
+                   'como Público, espere alguns minutos e sincronize de novo. Se nenhum perfil sincronizar, confira a chave da Steam.')
+
+
 def steam_achievements(config: dict, app_id: str, fetch=None) -> dict:
     """Obtidas e total do jogo base para a conta vinculada; jogo sem conquistas e perfil privado viram erros explicáveis."""
     if not re.fullmatch(r'[0-9]{1,10}', app_id):
@@ -299,7 +304,7 @@ def steam_achievements(config: dict, app_id: str, fetch=None) -> dict:
         if exc.status == 400:
             raise SourceError('sem_conquistas', 'Este jogo não tem conquistas na Steam.', 400) from exc
         if exc.status == 403:
-            raise SourceError('privado', 'A Steam recusou: a chave é inválida ou o perfil não tem "Detalhes do jogo" públicos.', 403) from exc
+            raise SourceError('privado', REFUSED_MESSAGE, 403) from exc
         raise
     stats = result.get('playerstats') if isinstance(result, dict) and isinstance(result.get('playerstats'), dict) else {}
     achievements = [entry for entry in (stats.get('achievements') if isinstance(stats.get('achievements'), list) else []) if isinstance(entry, dict)]
@@ -441,13 +446,14 @@ def sync(conn, user_id: int, configs: dict[str, dict], game_id: int | None = Non
             continue
         config = configs.get(source)
         if not config:
-            skipped.extend({'id': row['id'], 'nome': row['nome'], 'motivo': f'{LABELS[source]} não está vinculada neste computador.'} for row in mine)
+            skipped.extend({'id': row['id'], 'nome': row['nome'], 'motivo': f'{LABELS[source]} não está vinculada neste computador.', 'codigo': 'nao_vinculada'} for row in mine)
             continue
         results = progress(source, config, list(dict.fromkeys(row['id_externo'] for row in mine)), fetch)
         for row in mine:
             result = results.get(row['id_externo'])
             if not isinstance(result, dict):
-                skipped.append({'id': row['id'], 'nome': row['nome'], 'motivo': str(result) if result else 'Sem resposta da fonte.'})
+                skipped.append({'id': row['id'], 'nome': row['nome'], 'motivo': str(result) if result else 'Sem resposta da fonte.',
+                                'codigo': result.codigo if result else 'indisponivel'})
                 continue
             writes.append((result['obtidos'], result['total'], source, result['escopo'], stamp, row['id'], user_id))
             updated.append({'id': row['id'], 'nome': row['nome'], 'antes': {'obtidos': row['trofeus_obtidos'], 'total': row['trofeus_total']},
@@ -499,7 +505,7 @@ def steam_achievement_list(config: dict, app_id: str, fetch=None, cache=None) ->
         if exc.status == 400:
             raise SourceError('sem_conquistas', 'Este jogo não tem conquistas na Steam.', 400) from exc
         if exc.status == 403:
-            raise SourceError('privado', 'A Steam recusou: a chave é inválida ou o perfil não tem "Detalhes do jogo" públicos.', 403) from exc
+            raise SourceError('privado', REFUSED_MESSAGE, 403) from exc
         raise
     stats = player.get('playerstats') if isinstance(player, dict) and isinstance(player.get('playerstats'), dict) else {}
     entries = [entry for entry in (stats.get('achievements') if isinstance(stats.get('achievements'), list) else []) if isinstance(entry, dict) and isinstance(entry.get('apiname'), str)]
