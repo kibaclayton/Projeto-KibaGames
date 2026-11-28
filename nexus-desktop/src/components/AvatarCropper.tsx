@@ -7,7 +7,7 @@ const VIEWPORT = 280;
 const STEP = 12;
 
 /** Recorte quadrado com arraste e zoom; a área circular mostra como a foto vai aparecer. Sem bibliotecas externas. */
-export function AvatarCropper({ file, busy, onConfirm, onCancel }: { file: File; busy: boolean; onConfirm: (crop: CropRect) => void; onCancel: () => void }) {
+export function AvatarCropper({ file, busy, onConfirm, onCancel, confirmDisabled = false }: { file: File; busy: boolean; onConfirm: (crop: CropRect) => void; onCancel: () => void; confirmDisabled?: boolean }) {
   const [url, setUrl] = useState<string | null>(null);
   const [state, setState] = useState<CropState | null>(null);
   const [error, setError] = useState('');
@@ -49,7 +49,7 @@ export function AvatarCropper({ file, busy, onConfirm, onCancel }: { file: File;
     {error && <p role="alert" className="form-error">{error}</p>}
     <div className="cropper-viewport" role="img" aria-label="Pré-visualização do avatar. Arraste para enquadrar; setas movem e as teclas + e - alteram o zoom." tabIndex={0}
       onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={pointerUp} onKeyDown={keyDown}>
-      {url && <img src={url} alt="" draggable={false} onLoad={event => loaded(event.currentTarget)}
+      {url && <img src={url} alt="" draggable={false} onError={() => { setError('Não foi possível ler esta imagem. Escolha outra foto.'); setState(null); }} onLoad={event => loaded(event.currentTarget)}
         style={state ? { width: state.naturalWidth, height: state.naturalHeight, transform: `translate(${state.offsetX}px, ${state.offsetY}px) scale(${scale})` } : { visibility: 'hidden' }} />}
       <div className="cropper-mask" />
     </div>
@@ -57,7 +57,7 @@ export function AvatarCropper({ file, busy, onConfirm, onCancel }: { file: File;
       <label className="field-label" htmlFor="avatar-zoom"><span><ZoomIn size={14} /> Zoom</span><span>{state ? `${Math.round(state.zoom * 100)}%` : '—'}</span></label>
       <input id="avatar-zoom" type="range" min={MIN_ZOOM} max={MAX_ZOOM} step={0.01} value={state?.zoom ?? 1} disabled={!state || busy} onChange={event => setState(current => current ? zoomAround(current, Number(event.target.value)) : current)} />
       <p className="muted">Arraste a foto para enquadrar. O círculo mostra o resultado final.</p>
-      <div className="control-row"><Button variant="primary" disabled={!state || busy} onClick={() => state && onConfirm(cropRect(state))}><Check size={16} /> {busy ? 'Enviando…' : 'Usar esta foto'}</Button><Button disabled={busy} onClick={onCancel}><X size={16} /> Cancelar</Button></div>
+      <div className="control-row"><Button variant="primary" disabled={!state || busy || confirmDisabled} onClick={() => state && onConfirm(cropRect(state))}><Check size={16} /> {busy ? 'Salvando…' : 'Salvar e usar avatar'}</Button><Button disabled={busy} onClick={onCancel}><X size={16} /> Cancelar</Button></div>
     </div>
   </div>;
 }

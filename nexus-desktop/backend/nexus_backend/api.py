@@ -456,6 +456,13 @@ def create_app(directory: Path | None = None):
         with db.connection() as conn:
             return avatars.remove_slot(conn, user_id, posicao)
 
+    @app.get('/api/avatares/jogos')
+    def avatar_game_art(user_id: User, categoria: Literal['todos', 'biblioteca', 'quero', 'favoritos'] = 'todos',
+                        busca: str = Query('', max_length=150), pagina: int = Query(1, ge=1, le=100000),
+                        limite: int = Query(18, ge=1, le=36)):
+        with db.connection() as conn:
+            return avatars.game_art(conn, user_id, categoria, busca, pagina, limite)
+
     @app.get('/api/avatares/busca')
     def avatar_search(user_id: User, termo: str = Query(..., min_length=2, max_length=80)):
         if not cover_throttle.allow(user_id):

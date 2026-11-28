@@ -12,11 +12,34 @@ from urllib.parse import urlencode, urlsplit
 from fastapi import HTTPException
 
 from .images import fetch
+from .database import normalize
+from .service import SHELF_SQL
 
 SLOTS = 5
 COMMONS_HOSTS = {'commons.wikimedia.org'}
 COMMONS_IMAGE_HOSTS = {'upload.wikimedia.org'}
 MAX_JSON_BYTES = 1024 * 1024
+
+
+def game_art(conn, user_id: int, category: str, term: str, page: int, limit: int) -> dict:
+    """Artes locais do próprio perfil; paginação evita baixar a biblioteca para escolher um avatar."""
+    conditions = ['usuario_id=?', '(capa_id IS NOT NULL OR fundo_id IS NOT NULL)']
+    params = [user_id]
+    if category == 'biblioteca':
+        conditions.append(f"({SHELF_SQL})<>'desejo'")
+    elif category == 'quero':
+        conditions.append(f"({SHELF_SQL}) IN ('quero','desejo')")
+    elif category == 'favoritos':
+        conditions.append('favorito=1')
+    if term.strip():
+        conditions.append("nome_chave LIKE ? ESCAPE '\\'")
+        params.append('%' + normalize(term).replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_') + '%')
+    where = ' AND '.join(conditions)
+    total = conn.execute(f'SELECT count(*) FROM jogos WHERE {where}', params).fetchone()[0]
+    rows = conn.execute(f'SELECT id,nome,plataforma,capa_id,fundo_id,favorito,{SHELF_SQL} situacao '
+                        f'FROM jogos WHERE {where} ORDER BY favorito DESC,nome_chave,id LIMIT ? OFFSET ?',
+                        (*params, limit, (page - 1) * limit))
+    return {'itens': [{**dict(row), 'favorito': bool(row['favorito'])} for row in rows], 'total': total, 'pagina': page, 'limite': limit}
 
 
 def gallery(conn, user_id: int) -> list[dict]:

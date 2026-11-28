@@ -52,6 +52,9 @@ export type GameInput = Omit<GameDetails, 'id' | 'atualizado' | 'trofeus_percent
 export type GameSort = 'minha' | 'nome' | 'recentes' | 'progresso' | 'colecao';
 export type PlatformFamily = 'todas' | 'pc' | 'playstation' | 'xbox' | 'nintendo';
 export interface AvatarSlot { posicao: number; imagem_id: string | null; ativo: boolean }
+export type AvatarCategory = 'todos' | 'biblioteca' | 'quero' | 'favoritos';
+export interface AvatarGameArt { id: number; nome: string; plataforma: string; capa_id: string | null; fundo_id: string | null; favorito: boolean; situacao: string }
+export interface AvatarArtPage { itens: AvatarGameArt[]; total: number; pagina: number; limite: number }
 export interface CommonsImage { titulo: string; previa: string; imagem: string; origem: string; licenca: string; autor: string }
 export interface Preferences { tema: 'escuro' | 'claro'; movimento: 'padrao' | 'reduzida' | 'desligada'; densidade: 'confortavel' | 'compacta'; destaque: 'roxo' | 'magenta' | 'verde' | 'azul' }
 export interface Collection { id: number; nome: string; capa_id: string | null; total: number; mosaico: string[] }
@@ -192,6 +195,9 @@ export class NexusApi {
   /** Ordem manual da biblioteca: os ids informados vão para o início, na sequência dada; atômico no serviço. */
   reorderGames(ids: number[]) { return this.json<{ total: number }>('/jogos/ordem', { method: 'PUT', body: JSON.stringify({ ids }) }); }
   avatarGallery(signal?: AbortSignal) { return this.json<AvatarSlot[]>('/conta/avatares', { signal }); }
+  avatarGameArt(categoria: AvatarCategory, busca = '', pagina = 1, signal?: AbortSignal) {
+    return this.json<AvatarArtPage>(`/avatares/jogos?${new URLSearchParams({ categoria, busca, pagina: String(pagina) })}`, { signal });
+  }
   setAvatarSlot(posicao: number, imagem_id: string) { return this.json<AvatarSlot[]>(`/conta/avatares/${posicao}`, { method: 'PUT', body: JSON.stringify({ imagem_id }) }); }
   removeAvatarSlot(posicao: number) { return this.json<AvatarSlot[]>(`/conta/avatares/${posicao}`, { method: 'DELETE' }); }
   searchAvatars(termo: string, signal?: AbortSignal) { return this.json<{ itens: CommonsImage[] }>(`/avatares/busca?${new URLSearchParams({ termo })}`, { signal }); }
